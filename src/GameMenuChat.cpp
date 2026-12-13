@@ -308,12 +308,70 @@ using namespace Gdiplus;
 #define ST_PANELBUKA 738
 #define ST_MAXIMAL   739 // checkbox "Buka maximize" (Tab 3 Panel Kiri)
 // kontrol keamanan baru di Tab 2 Proteksi (v33)
-#define ST_DRIVELOCK 741 // checkbox "Kunci drive game"
+#define ST_DRIVELOCK 741 // checkbox "Kunci drive game di client (server tidak dikunci)"
 #define ST_DRIVELETTER 742 // edit huruf drive yang dikunci
-#define ST_ONEGAME   743 // checkbox "Cuma 1 game yang jalan"
-#define ST_TICKER    744 // checkbox "Tampilkan teks berjalan" (Tab 4 Umum; v33.16: dikembalikan, label tanpa "antrean")
+#define ST_ONEGAME   743 // checkbox "Cuma 1 game yang jalan (berlaku semua client)"
+#define ST_TICKER    744
+#define ST_TICKERTXT 862 // v32 kotak isi teks berjalan dekat checkbox (tab Umum) // checkbox "Tampilkan teks berjalan" (Tab 4 Umum; v33.16: dikembalikan, label tanpa "antrean")
 #define ST_MINIMIZE  745 // checkbox "Minimize ke taskbar saat game diklik" (Tab 4 Umum, v33.13)
-#define ST_CHATON    746 // checkbox "Chat aktif" saklar ON/OFF chat gabungan (Tab 4 Umum, v2)
+#define ST_CHATON    746 // checkbox "Chat aktif" saklar ON/OFF chat gabungan (Tab Chat, v15)
+#define ST_JUDUL 750
+#define ST_HARGA 751
+#define ST_UMUMTXT 752
+#define ST_QRISFILE 753
+#define ST_DAFTARGAME 754
+#define ST_KECUALI 755
+#define ST_KATABLOKIR 756
+#define ST_KATATAMBAH 757
+#define ST_REDIRECT 758
+#define ST_KILL 759
+#define ST_LOCKFILES 760
+#define ST_UNLOCKFILES 761
+#define ST_LOCKSTATUS 762
+// ST_BARANG 763: v26 kotak Barang Tagihan tab Database dihapus (cukup tab Tagihan)
+// ST_AKUN/ST_PENDING 764-767: v29 form akun + persetujuan tab Database dihapus (cukup dialog Kelola Akun)
+#define ST_COVERS 768
+#define ST_COVERS_OPEN 769
+#define ST_KATEGORI 770
+#define ST_GAMESINFO 771
+#define ST_MODE 772
+#define ST_SERVERIP 773
+#define ST_PORT 774
+#define ST_INBOXPORT 775
+#define ST_NAMAPC 776
+#define ST_PCNAMA 777
+#define ST_TOKEN 778
+#define ST_CHATID 779
+#define ST_OPERATOR 780
+#define ST_CALLINT 781
+#define ST_TAG_FMT0 782
+#define ST_TAG_FMT1 783
+#define ST_TAG_ICON 784
+#define ST_TAG_DATE 785
+#define ST_TAG_PC 786
+#define ST_TAG_LAMBANG 787
+#define ST_UTANGPATH 788
+#define ST_TAG_EMOJI_ORANG 789 // v19 kotak ikon orang tab Tagihan
+#define ST_TAG_EMOJI_TGL 800   // v19 kotak ikon kalender
+#define ST_TAG_EMOJI_PC 812    // v19 kotak ikon komputer
+#define ST_TAG_EMOJI_LAIN 813  // v19 kotak ikon barang lain
+#define ST_UTANG_BROWSE 814    // v20 tombol Cari di ujung path Tagihan
+#define ST_COVERS_BROWSE 815   // v20 tombol Cari di ujung folder covers
+#define ST_BGIMG_PATH 816      // v20 kotak nama file gambar latar
+#define ST_QRIS_PATH 817       // v20 kotak path gambar QRIS
+#define ST_TOKEN_DEL 856 // v23 hapus token+chat id
+#define ST_TAG_EMOJI_PICK_ORANG 857 // v24 tombol Pilih di sebelah Ikon orang
+#define ST_TAG_EMOJI_PICK_TGL   858 // v24 tombol Pilih di sebelah Ikon kalender
+#define ST_TAG_EMOJI_PICK_PC    859 // v24 tombol Pilih di sebelah Ikon komputer
+#define ST_TAG_EMOJI_PICK_LAIN  860 // v24 tombol Pilih di sebelah Ikon barang lain
+#define ST_EMOJI_PICK0 820    // v22 tombol pemilih emoji tab Tagihan (820..930, grid dihapus v25)
+#define ST_TAG_LAMBANG_PICK 861 // v25 tombol Pilih emoji lambang (popup scroll)
+#define ST_IMPEXP0 940 // v26 impor/ekspor txt daftar: 940+2*i impor, 941+2*i ekspor (i: 0 kata,1 kata tambahan,2 daftar 1-game,3 kecuali,4 kategori,5 mapping PC,6 lambang)
+#define EMOJI_PICK_N 111 // v24 36 awal + 75 makanan/minuman, popup+grid scroll
+// ST_AKUN_* 790-796: v29 form akun tab Database dihapus (cukup dialog Kelola Akun)
+#define ST_KAT_PILIH 797 // combobox pilihan kategori baku (tab Database, v18)
+#define ST_KAT_TAMBAH 798
+#define ST_KAT_HAPUS 799
 // timer baru (timer 1 sudah dipakai proteksi + jam)
 #define IDT_MONITOR  2 // monitor 1-game + refresh antrean berkala (3 dtk)
 #define IDT_TICKER   3 // geser teks berjalan (50 ms)
@@ -407,7 +465,7 @@ struct Game {
     int plays = 0; // berapa kali dibuka (buat Statistik)
     Bitmap* bmp = nullptr;
     // v12: cache cover hasil scale persis ukuran tile. Bukti log DIAG
-    // PC-01 13 Des 2026 19:31: PAINT 1087x641 durasi 437ms karena tiap
+    // PC-09 13 Des 2026 19:31: PAINT 1087x641 durasi 437ms karena tiap
     // restore/aktivasi semua cover di-scale ulang GDI+ dari bitmap asli.
     // Cache dibuat sekali, invalid kalau sumber/ukuran tile berubah
     // (daftar game/zoom/lebar/tinggi berubah -> ukuran/sumber beda).
@@ -452,6 +510,11 @@ static Pal palLight() {
 static std::vector<Game> g_games;
 static std::vector<int> g_view;
 static std::string g_search = "", g_cat = "All Game";
+// v33 (Plus): pilihan kategori dari SERVER (client cache hasil
+// KATEGORI_LIST). Dulu client cuma baca kategori.txt lokal yang
+// kosong, jadi kategori pilihan server tidak pernah tampil di
+// dropdown client. Server tidak memakai cache ini.
+static std::vector<std::string> g_kategoriServer;
 static std::string g_msg = "Siap.";
 static int g_skin = 0; // 0 gelap, 1 terang
 static int g_baseW = 150, g_baseH = 150, g_zoom = 100; // ukuran dasar poster (px) + perbesaran (%)
@@ -772,6 +835,17 @@ struct DbLock {
 // tutup_sesudah_main= lokal). Kalau server lama / fallback lokal, pakai lokal.
 static bool g_closeAfterFromServer = false;
 static int g_closeAfterServer = 1;
+// v23 audit: tutup= (bisa ditutup X) juga GLOBAL server, dikirim
+// token CANCLOSE= di HELLO; dulu client checkbox-nya dikunci tapi
+// nilainya tidak pernah dikirim server (membeku dari file lokal).
+static bool g_canCloseFromServer = false;
+static int g_canCloseServer = 1;
+static int can_close_effective(){
+#if GM_IS_CLIENT
+  if(g_canCloseFromServer) return g_canCloseServer;
+#endif
+  return g_canClose;
+}
 #if GM_IS_CLIENT
 static int close_after_effective() {
     // v33: nilai server (dari HELLO terakhir atau server-cache.txt)
@@ -1147,7 +1221,7 @@ static std::string data_path_write(const char* name) {
 static void data_migrate_files() {
 #if GM_IS_SERVER
     static const char* files[] = {
-        "tampilan.txt", "harga.txt", "pengumuman.txt",
+        "tampilan.txt", "harga.txt", "pengumuman.txt", "teks-berjalan.txt",
         "qris.png", "qris.jpg", "qris.jpeg",
         "password.txt", "proteksi.txt", "kata-blokir.txt", "kata-blokir-tambahan.txt",
         "kecuali-1game.txt", "skin.txt", "akun.txt", "akun_pending.txt",
@@ -1286,10 +1360,40 @@ static void db_reopen() {
 static void free_bitmaps() {
     for (auto& g : g_games) { delete g.bmp; g.bmp = nullptr; delete g.bmpScaled; g.bmpScaled = nullptr; g.scaledSrc = nullptr; g.scaledW = g.scaledH = 0; }
 }
+// v20: folder covers bisa diganti dari Pengaturan tab Database
+// (tombol Cari di ujung kotak). Tersimpan Data\covers-path.txt;
+// kosong/tidak ada = folder covers di folder database (perilaku lama).
+// Client tetap pakai covers_cache dari server, jadi config ini
+// hanya berlaku di server.
+static std::string covers_dir() {
+#if GM_IS_SERVER
+    std::string p = data_path_read("covers-path.txt");
+    FILE* f = fopen(p.c_str(), "rb");
+    if (f) {
+        char buf[MAX_PATH] = "";
+        if (fgets(buf, sizeof(buf), f)) {
+            std::string v = buf;
+            while (!v.empty() && (v.back() == '\n' || v.back() == '\r' ||
+                                  v.back() == ' ' || v.back() == '\t')) v.pop_back();
+            if (!v.empty()) { fclose(f); return v; }
+        }
+        fclose(f);
+    }
+#endif
+    return std::string(g_dbDir[0] ? g_dbDir : g_exeDir) + "\\covers";
+}
+static std::string cover_basename(const std::string& rel) {
+    size_t sl = rel.find_last_of("\\/");
+    return sl == std::string::npos ? rel : rel.substr(sl + 1);
+}
+static std::string cover_abs(const std::string& rel) {
+    return covers_dir() + "\\" + cover_basename(rel);
+}
 static void load_covers() {
+    std::string dir = covers_dir();
     for (auto& g : g_games) {
         if (g.cover.empty()) continue;
-        std::string p = std::string(g_dbDir) + "\\" + g.cover;
+        std::string p = dir + "\\" + cover_basename(g.cover);
         Bitmap* b = Bitmap::FromFile(W(p).c_str());
         if (b && b->GetLastStatus() == Ok) g.bmp = b;
         else delete b;
@@ -1390,7 +1494,7 @@ static bool extract_exe_icon(const std::string& exePath, const std::string& outP
     if (!bmp || bmp->GetLastStatus() != Ok) { delete bmp; return false; }
     CLSID pngClsid;
     if (GetEncoderClsid(L"image/png", &pngClsid) < 0) { delete bmp; return false; }
-    std::string outAbs = std::string(g_dbDir) + "\\" + outPngRel;
+    std::string outAbs = cover_abs(outPngRel); // v20 ikut folder covers pilihan
     Status st = bmp->Save(W(outAbs).c_str(), &pngClsid, nullptr);
     delete bmp;
     return st == Ok;
@@ -1417,7 +1521,7 @@ static void load_tampilan() {
             if (sscanf(line + 6, "%06x", &v) == 1) {
                 g_bgColor = RGB((v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF);
                 g_bgCustom = true;
-            }
+            } else g_bgCustom = false; // v23: latar= kosong = ikut skin (Batal pulih)
         }
         else if (strncmp(line, "tutup=", 6) == 0) g_canClose = atoi(line + 6) ? 1 : 0;
         else if (strncmp(line, "tutup_sesudah_main=", 19) == 0) g_closeAfterPlay = atoi(line + 19) ? 1 : 0;
@@ -1471,10 +1575,9 @@ static void load_tampilan() {
             // Kosong = default. Ade edit tampilan.txt + restart, judul berubah.
             std::string v = line + 6;
             trim_str(v);
-            if (!v.empty()) {
-                if (v.size() > 200) v = v.substr(0, 200);
-                g_judul = v;
-            }
+            if (v.size() > 200) v = v.substr(0, 200);
+            g_judul = v.empty() ? "GameMenu+" : v; // v23 kosong = default
+            update_display_title();
         }
         else if (strncmp(line, "panel_lebar=", 12) == 0) {
             SIDEBAR_W = atoi(line + 12);
@@ -1622,7 +1725,7 @@ static void load_sidebar() {
 static void apply_close_lock() {
     if (!g_hwnd) return;
     HMENU sm = GetSystemMenu(g_hwnd, FALSE);
-    if (sm) EnableMenuItem(sm, SC_CLOSE, MF_BYCOMMAND | (g_canClose ? MF_ENABLED : MF_GRAYED));
+    if (sm) EnableMenuItem(sm, SC_CLOSE, MF_BYCOMMAND | (can_close_effective() ? MF_ENABLED : MF_GRAYED));
 }
 static void apply_tile_size() {
     RECT rc; GetClientRect(g_hwnd, &rc);
@@ -1642,6 +1745,73 @@ static void layout_bottom_bar() {
 }
 
 // ---------------- filter / layout ----------------
+// v18: pilihan kategori baku, bisa ditambah/dihapus Ade sendiri dari
+// tab Database Pengaturan, tersimpan satu nama per baris di
+// Data\kategori.txt. Pilihan awal di bawah ini digabung SEKALI saja
+// (baris penanda "#pilihan-baku" di kategori.txt; file lama v17 yang
+// belum ada penandanya ikut digabung sekali); sesudah itu isi file
+// yang menang, jadi pilihan yang Ade hapus tidak muncul lagi sendiri
+// (file tinggal penanda = memang tidak ada pilihan). Hapus pilihan hanya
+// menghapus namanya dari daftar pilihan: game yang memakai kategori
+// itu TIDAK dihapus dan kategorinya tidak diubah, jadi nama itu
+// tetap tampil di dropdown selama masih ada game yang memakainya.
+static const char* KATEGORI_BAKU[] = {
+    "Action", "Sport", "Racing", "RPG", "FPS", "MOBA",
+    "Simulator", "Horror", "Adventure", "Puzzle", "Strategy", "Casual",
+    nullptr
+};
+static bool kategori_sama(const std::string& a, const std::string& b) {
+    return _stricmp(a.c_str(), b.c_str()) == 0;
+}
+static bool kategori_pilihan_save(const std::vector<std::string>& v) {
+    FILE* f = fopen(data_path_write("kategori.txt").c_str(), "wb");
+    if (!f) return false;
+    // penanda: pilihan awal sudah pernah digabung, jangan digabung lagi
+    const char* tanda = "#pilihan-baku\r\n";
+    fwrite(tanda, 1, strlen(tanda), f);
+    for (auto& c : v) { fwrite(c.data(), 1, c.size(), f); fwrite("\r\n", 1, 2, f); }
+    fclose(f);
+    return true;
+}
+static std::vector<std::string> kategori_pilihan_load(bool seed_if_missing) {
+    std::vector<std::string> out;
+    std::string path = data_path_read("kategori.txt");
+    bool adaFile = file_exists(path.c_str());
+    bool adaPenanda = false;
+    if (adaFile) {
+        FILE* kf = fopen(path.c_str(), "r");
+        if (kf) {
+            char ln[256];
+            while (fgets(ln, sizeof(ln), kf)) {
+                std::string c = ln; trim_str(c);
+                if (c.rfind("#pilihan-baku", 0) == 0) { adaPenanda = true; continue; }
+                if (c.empty() || c[0] == '#' || kategori_sama(c, "All Game")) continue;
+                bool dup = false;
+                for (auto& e : out) if (kategori_sama(e, c)) { dup = true; break; }
+                if (!dup) out.push_back(c);
+            }
+            fclose(kf);
+        }
+    }
+    if (seed_if_missing && !adaPenanda) {
+        // gabung pilihan awal sekali: urutan baku dulu, isi lama
+        // (mis. kategori buatan v17) tetap dipertahankan di belakang
+        std::vector<std::string> gabung;
+        for (int i = 0; KATEGORI_BAKU[i]; i++) gabung.push_back(KATEGORI_BAKU[i]);
+        for (auto& c : out) {
+            bool dup = false;
+            for (auto& e : gabung) if (kategori_sama(e, c)) { dup = true; break; }
+            if (!dup) gabung.push_back(c);
+        }
+        out = gabung;
+        // file config lagi terkunci: tampilkan gabungan di memori saja,
+        // jangan bikin/ubah file di luar kunci (tambah/hapus pilihan
+        // membuka kunci sementara lalu menyimpan + penanda)
+        if (!file_exists((std::string(g_exeDir) + "\\config-lock.txt").c_str()))
+            kategori_pilihan_save(out);
+    }
+    return out;
+}
 static void fill_categories() {
     SendMessageA(hCat, CB_RESETCONTENT, 0, 0);
     SendMessageA(hCat, CB_ADDSTRING, 0, (LPARAM)"All Game");
@@ -1649,8 +1819,33 @@ static void fill_categories() {
     SendMessageA(hCat, CB_ADDSTRING, 0, (LPARAM)"Online Game");
     SendMessageA(hCat, CB_ADDSTRING, 0, (LPARAM)"Offline Game");
     std::vector<std::string> seen = {"All Game", "Online Game", "Offline Game"};
+    { // v18: pilihan kategori baku dari kategori.txt (server yang
+      // menulis pilihan awal; client hanya membaca yang sudah ada)
+#if GM_IS_SERVER
+        auto pilihan = kategori_pilihan_load(true);
+#else
+        // v33 (Plus): kategori server (KATEGORI_LIST) yang utama,
+        // kategori.txt lokal client cuma tambahan di belakang.
+        auto pilihan = g_kategoriServer;
+        for (auto& c : kategori_pilihan_load(false)) {
+            bool dup = false;
+            for (auto& e : pilihan) if (kategori_sama(e, c)) { dup = true; break; }
+            if (!dup) pilihan.push_back(c);
+        }
+#endif
+        for (auto& c : pilihan) {
+            bool dup = false;
+            for (auto& e : seen) if (kategori_sama(e, c)) { dup = true; break; }
+            if (!dup) {
+                seen.push_back(c);
+                SendMessageA(hCat, CB_ADDSTRING, 0, (LPARAM)c.c_str());
+            }
+        }
+    }
     for (auto& g : g_games) {
-        if (std::find(seen.begin(), seen.end(), g.cat) == seen.end()) {
+        bool dup = false;
+        for (auto& e : seen) if (kategori_sama(e, g.cat)) { dup = true; break; }
+        if (!dup) {
             seen.push_back(g.cat);
             SendMessageA(hCat, CB_ADDSTRING, 0, (LPARAM)g.cat.c_str());
         }
@@ -1734,7 +1929,7 @@ static void log_launch(const char* game, const char* url, INT_PTR rc) {
             game, url, (int)rc);
     fclose(f);
 }
-// ---- v4 anti-kedip minimize/restore (bug live PC-01 13 Des 2026) ----
+// ---- v4 anti-kedip minimize/restore (bug live PC-09 13 Des 2026) ----
 // Bukti log v3: JENDELA minimize/restore bergantian tiap 1-3 dtk.
 // Satu-satunya SW_MINIMIZE programatik di seluruh source adalah
 // minimize-sesudah-buka-game di launch_game; tidak ada timer yang
@@ -2524,6 +2719,7 @@ static void client_save_server_cache() {
     if (!f) return;
     fprintf(f, "# Nilai terakhir dari server (ditulis tiap HELLO sukses; dibaca saat server mati)\n");
     fprintf(f, "closeafter=%d\n", g_closeAfterFromServer ? g_closeAfterServer : g_closeAfterPlay);
+    fprintf(f, "canclose=%d\n", g_canCloseFromServer ? g_canCloseServer : g_canClose);
     fprintf(f, "minimize=%d\n", g_minimizeFromServer ? g_minimizeServer : g_minimizeAfterPlay);
     fprintf(f, "onegame=%d\n", g_oneGameFromServer ? g_oneGameServer : g_oneGame);
     char dl = g_driveFromServer ? g_driveServer : g_driveLetter;
@@ -2560,6 +2756,7 @@ static void client_load_server_cache() {
         if (!line[0] || line[0] == '#') continue;
         if (strncmp(line, "closeafter=", 11) == 0) { g_closeAfterFromServer = true; g_closeAfterServer = atoi(line + 11) ? 1 : 0; }
         else if (strncmp(line, "minimize=", 9) == 0) { g_minimizeFromServer = true; g_minimizeServer = atoi(line + 9) ? 1 : 0; }
+        else if (strncmp(line, "canclose=", 9) == 0) { g_canCloseFromServer = true; g_canCloseServer = atoi(line + 9) ? 1 : 0; }
         else if (strncmp(line, "onegame=", 8) == 0) { g_oneGameFromServer = true; g_oneGameServer = atoi(line + 8) ? 1 : 0; }
         else if (strncmp(line, "drivelock=", 10) == 0) {
             char c = line[10];
@@ -2609,6 +2806,9 @@ static void apply_hello_tokens(const std::string& line) {
     int ca = 0;
     if (parse_hello_closeafter(line, &ca)) { g_closeAfterFromServer = true; g_closeAfterServer = ca; }
     else g_closeAfterFromServer = false;
+    int cc = 0;
+    if (parse_hello_int_token(line, "CANCLOSE", &cc)) { g_canCloseFromServer = true; g_canCloseServer = cc ? 1 : 0; }
+    else g_canCloseFromServer = false;
     int mn = 0;
     if (parse_hello_int_token(line, "MINIMIZE", &mn)) { g_minimizeFromServer = true; g_minimizeServer = mn ? 1 : 0; }
     else g_minimizeFromServer = false;
@@ -2624,6 +2824,9 @@ static void apply_hello_tokens(const std::string& line) {
     if (parse_hello_int_token(line, "PWHAS", &ph)) { g_pwHasFromServer = true; g_pwHasServer = ph ? 1 : 0; }
     else g_pwHasFromServer = false;
     client_save_server_cache();
+    // v23: kunci X ikut nilai server begitu HELLO diterima
+    if (g_hwnd) { HMENU sm = GetSystemMenu(g_hwnd, FALSE);
+      if (sm) EnableMenuItem(sm, SC_CLOSE, MF_BYCOMMAND | (can_close_effective() ? MF_ENABLED : MF_GRAYED)); }
 }
 // Minta satu file cover dari server, simpan ke savePath (biner). Return
 // false kalau server tidak terjangkau / balas ERR / ukuran tidak masuk akal.
@@ -2749,7 +2952,7 @@ static void client_load_covers() {
     snprintf(cacheDir, sizeof(cacheDir), "%s\\covers_cache", g_exeDir);
     CreateDirectoryA(cacheDir, NULL); // gagal = sudah ada, tidak masalah
     for (auto& g : g_games) {
-        if (g.cover.empty()) continue;
+        if (g.cover.empty() || g.bmp) continue; // v35 sudah ada: jangan decode ulang
         std::string base;
         if (!cover_basename(g.cover, base)) continue;
         std::string cachePath = std::string(cacheDir) + "\\" + base;
@@ -2853,7 +3056,10 @@ static bool client_load_cache() {
 // baris END), ganti g_games + muat cover. Kalau gagal di tengah jalan,
 // g_games TIDAK disentuh (data lama tetap tampil).
 static bool net_fetch_list() {
-    SOCKET s = net_connect_timeout(g_serverHost.c_str(), g_serverPort, 3000);
+    // v35 Muat Ulang cepat: timeout LAN pendek + jelas (dulu
+    // connect 3 dtk + HELLO 3 dtk + tiap baris 5 dtk, semua
+    // sinkron di UI thread).
+    SOCKET s = net_connect_timeout(g_serverHost.c_str(), g_serverPort, 1200);
     if (s == INVALID_SOCKET) return false;
     std::vector<Game> tmp;
     bool ok = false;
@@ -2861,12 +3067,12 @@ static bool net_fetch_list() {
         LineReader rd; rd.s = s;
         if (!net_send_line(s, "HELLO")) break;
         std::string line;
-        if (!rd.getline(line, 3000)) break;
+        if (!rd.getline(line, 1200)) break;
         if (line.rfind("HELLO GameMenuServer", 0) != 0) break; // bukan server GameMenu
         apply_hello_tokens(line); // v33: segarkan semua token server (CLOSEAFTER/ONEGAME/DRIVELOCK)
         if (!net_send_line(s, "LIST")) break;
         while (true) {
-            if (!rd.getline(line, 5000)) break; // timeout/putus -> gagal
+            if (!rd.getline(line, 2000)) break; // timeout/putus -> gagal
             if (line == "END") { ok = true; break; }
             if (line.rfind("GAME ", 0) != 0) break; // "ERR" / baris rusak -> gagal
             // GAME <id>\t<name>\t<cat>\t<target>\t<cover>\t<params>\t<favorite>\t<plays>
@@ -2904,17 +3110,72 @@ static bool net_fetch_list() {
     } while (false);
     closesocket(s);
     if (!ok) return false;
-    free_bitmaps();
+    // v35: bitmap cover lama dipakai ulang (kunci nama file
+    // cover). Dulu free_bitmaps + decode ulang SEMUA cover dari
+    // cache tiap Muat Ulang = delay terasa walau daftar sama.
+    {
+        std::vector<std::pair<std::string, Bitmap*>> lamaBmp;
+        for (auto& g : g_games) {
+            if (g.bmp && !g.cover.empty())
+                lamaBmp.push_back({cover_basename(g.cover), g.bmp});
+            else delete g.bmp;
+            g.bmp = nullptr;
+            delete g.bmpScaled; g.bmpScaled = nullptr;
+            g.scaledSrc = nullptr; g.scaledW = g.scaledH = 0;
+        }
+        for (auto& g : tmp) {
+            if (g.cover.empty()) continue;
+            std::string base = cover_basename(g.cover);
+            for (auto& pr : lamaBmp) {
+                if (pr.second && _stricmp(pr.first.c_str(), base.c_str()) == 0) {
+                    g.bmp = pr.second; pr.second = nullptr; break;
+                }
+            }
+        }
+        for (auto& pr : lamaBmp) delete pr.second;
+    }
     g_games = tmp;
     client_save_cache(); // v33: simpan daftar terakhir buat kalau server mati
-    client_load_covers();
+    client_load_covers(); // cuma yang belum ada bitmapnya
     return true;
+}
+// v33 (Plus): ambil pilihan kategori dari server (KATEGORI_LIST ->
+// KITEM ... + END) ke cache client. Server lama yang belum kenal
+// perintah ini membalas ERR/baris lain -> cache lama tetap dipakai.
+static bool net_kategori_fetch() {
+#if GM_IS_CLIENT
+    SOCKET s = net_connect_timeout(g_serverHost.c_str(), g_serverPort, 1200);
+    if (s == INVALID_SOCKET) return false;
+    std::vector<std::string> tmp;
+    bool ok = false;
+    do {
+        LineReader rd; rd.s = s;
+        if (!net_send_line(s, "HELLO")) break;
+        std::string line;
+        if (!rd.getline(line, 1200)) break;
+        if (line.rfind("HELLO GameMenuServer", 0) != 0) break;
+        apply_hello_tokens(line);
+        if (!net_send_line(s, "KATEGORI_LIST")) break;
+        while (rd.getline(line, 2000)) {
+            if (line == "END") { ok = true; break; }
+            if (line.rfind("KITEM ", 0) == 0) tmp.push_back(line.substr(6));
+            else break;
+        }
+    } while (false);
+    closesocket(s);
+    if (!ok) return false;
+    g_kategoriServer = tmp;
+    return true;
+#else
+    return false;
+#endif
 }
 // Refresh daftar dari server (dipakai saat start, tombol Muat Ulang, dan
 // pas dialog Statistik dibuka). Sukses -> mode remote; gagal -> data lama
 // tetap, mode tidak berubah (caller yang menentukan fallback).
 static bool client_refresh_from_server() {
     if (!net_fetch_list()) return false;
+    net_kategori_fetch(); // v33 (Plus): kategori pilihan ikut server
     g_remote = true;
     g_cacheMode = false;
     set_ready_msg();
@@ -2947,6 +3208,7 @@ struct RefreshResult {
     std::string umum;
     bool hasXl = false; std::vector<std::string> xl;
     bool hasGl = false; std::vector<std::string> gl;
+    bool hasKat = false; std::vector<std::string> kat; // v33 (Plus) kategori server
     bool hasHarga = false; std::string harga;
     bool hasUmumTxt = false; std::string umumTxt;
     bool hasQris = false; std::vector<char> qrisBytes;
@@ -3008,6 +3270,16 @@ static DWORD WINAPI client_refresh_thread(LPVOID) {
                 }
                 if (gok) { r->hasGl = true; r->gl.swap(gl); }
             }
+            if (net_send_line(s, "KATEGORI_LIST")) {
+                std::vector<std::string> kat;
+                bool kok = false;
+                while (rd.getline(line, 5000)) {
+                    if (line == "END") { kok = true; break; }
+                    if (line.rfind("KITEM ", 0) == 0) kat.push_back(line.substr(6));
+                    else break;
+                }
+                if (kok) { r->hasKat = true; r->kat.swap(kat); }
+            }
             {
                 std::string hrg, umm;
                 if (net_fetch_sidebar_text(s, rd, "HARGA", hrg)) {
@@ -3043,6 +3315,12 @@ static void client_refresh_apply(RefreshResult* r) {
     apply_hello_tokens(r->hello);
     if (r->hasXl) except1_apply_from_server(r->xl);
     if (r->hasGl) gameexe_apply_from_server(r->gl);
+    if (r->hasKat && r->kat != g_kategoriServer) {
+        // v33 (Plus): kategori pilihan server berubah (Simpan di
+        // server) -> dropdown client ikut tanpa restart.
+        g_kategoriServer = r->kat;
+        fill_categories();
+    }
     bool panelChanged = false;
     if (r->hasHarga) {
         if (g_hargaText != r->harga) panelChanged = true;
@@ -3160,7 +3438,7 @@ static bool server_send_cover(SOCKET s, const std::string& name) {
     if (name.empty() || name == "." || name == "..") return net_send_line(s, "ERR");
     if (name.find_first_of("\\/:*?\"<>|") != std::string::npos) return net_send_line(s, "ERR");
     if (name.size() > 200) return net_send_line(s, "ERR");
-    std::string path = std::string(g_dbDir) + "\\covers\\" + name;
+    std::string path = covers_dir() + "\\" + name; // v20
     FILE* f = fopen(path.c_str(), "rb");
     if (!f) return net_send_line(s, "ERR");
     fseek(f, 0, SEEK_END);
@@ -3353,13 +3631,24 @@ static int queue_count() {
 static std::string build_ticker_text(const std::string& umum) {
     return umum;
 }
-// Server: bangun ulang teks ticker dari pengumuman.txt (baca fresh).
-static void server_refresh_ticker() {
-#if GM_IS_SERVER
+// v32: isi teks berjalan ditulis Ade di kotak "Isi teks berjalan"
+// Pengaturan tab Umum dekat checkbox, tersimpan teks-berjalan.txt.
+// Kosong = ikut isi PENGUMUMAN (perilaku lama). Server yang punya
+// teksnya; client menerima lewat jawaban PENGUMUMAN yang sama.
+static std::string ticker_source_text() {
+    std::string t = read_text_file("teks-berjalan.txt");
+    for (char& c : t) if (c == '\n' || c == '\t' || c == '\r') c = ' ';
+    trim_str(t);
+    if (!t.empty()) return t;
     std::string umum = read_text_file("pengumuman.txt");
     for (char& c : umum) if (c == '\n' || c == '\t' || c == '\r') c = ' ';
     trim_str(umum);
-    g_tickerText = build_ticker_text(umum);
+    return umum;
+}
+// Server: bangun ulang teks ticker (baca fresh).
+static void server_refresh_ticker() {
+#if GM_IS_SERVER
+    g_tickerText = build_ticker_text(ticker_source_text());
 #endif
 }
 // ---- v33: kunci drive (NoViewOnDrive) ----
@@ -3420,6 +3709,25 @@ static void apply_drive_lock() {
 // v33.24: kolom ke-9 (opsional) = dibayar (jumlah yang sudah dibayar sebagian);
 // baris lama 8 kolom tetap kebaca (dibayar = 0).
 static std::string utang_path() {
+    // v23 audit: ikut utang-path.txt sebelah exe sama seperti bot
+    // Telegram (dulu GameMenu selalu Data\utang.txt, daftar bisa beda)
+    std::string pp = std::string(g_exeDir) + "\\utang-path.txt";
+    FILE* f = fopen(pp.c_str(), "rb");
+    if (f) {
+        char buf[MAX_PATH] = "";
+        if (fgets(buf, sizeof(buf), f)) {
+            std::string v = buf;
+            while (!v.empty() && (v.back()=='\n'||v.back()=='\r'||v.back()==' '||v.back()=='\t')) v.pop_back();
+            size_t a = v.find_first_not_of(" \t");
+            if (a != std::string::npos) v = v.substr(a);
+            fclose(f);
+            if (!v.empty()) {
+                if (v.size() > 2 && v[1] == ':') return v;
+                if (v.rfind("\\\\", 0) == 0) return v;
+                return std::string(g_exeDir) + "\\" + v;
+            }
+        } else fclose(f);
+    }
     return data_path_read("utang.txt");
 }
 static void utang_load() {
@@ -3455,7 +3763,7 @@ static void utang_load() {
     fclose(f);
 }
 static void utang_save_locked() { // pemanggil sudah pegang UtangLock
-    FILE* f = fopen(data_path_write("utang.txt").c_str(), "w");
+    FILE* f = fopen(utang_path().c_str(), "w"); // v23 sama dengan bot
     if (!f) return;
     for (auto& e : g_utang) {
         fprintf(f, "%s\t%s\t%d\t%d\t%d\t%s\t%s\t%s\t%d\n",
@@ -3570,22 +3878,121 @@ static std::string barang_path() {
 static void barang_load() {
     BarangLock _lock;
     g_barang.clear();
-    FILE* f = fopen(barang_path().c_str(), "r");
-    if (!f) return;
-    char line[256];
-    while (fgets(line, sizeof(line), f)) {
-        std::string s = line;
-        while (!s.empty() && (s.back() == '\n' || s.back() == '\r')) s.pop_back();
+    auto tambah = [](std::string s) {
         trim_str(s);
-        if (!s.empty()) g_barang.push_back(s);
+        if (s.size() > 40) s = s.substr(0, 40);
+        trim_str(s);
+        if (s.empty()) return;
+        for (auto& b : g_barang) if (_stricmp(b.c_str(), s.c_str()) == 0) return;
+        g_barang.push_back(s);
+    };
+    tambah("Billing"); // v34 Billing default selalu ada
+    FILE* f = fopen(barang_path().c_str(), "r");
+    if (f) {
+        char line[256];
+        while (fgets(line, sizeof(line), f)) tambah(line);
+        fclose(f);
     }
-    fclose(f);
+    // v33 (Plus): nama di daftar lambang tab Tagihan (tagihan.txt
+    // sebelah exe, salinan Data\ juga dibaca) SELALU ikut daftar
+    // barang tiap barang_load() dipanggil. Dulu gabungan cuma
+    // terjadi sekali pas Simpan Pengaturan menulis barang.txt;
+    // kalau tulisan itu kelewat/gagal/salinannya basi, barang baru
+    // (mis. Kopi) tidak pernah muncul di dropdown form Tagihan
+    // server/client walau lambangnya sudah kesimpen. Sekarang
+    // form server (barang_load tiap dialog Tambah dibuka),
+    // BARANG_LIST ke client, dan dialog Daftar Barang semuanya
+    // membaca gabungan segar ini tanpa restart.
+    const char* tagPaths[2] = {nullptr, nullptr};
+    std::string tp1 = std::string(g_exeDir) + "\\tagihan.txt";
+    std::string tp2 = data_dir() + "\\tagihan.txt";
+    tagPaths[0] = tp1.c_str(); tagPaths[1] = tp2.c_str();
+    for (int i = 0; i < 2; i++) {
+        FILE* tf = fopen(tagPaths[i], "rb");
+        if (!tf) continue;
+        char line[512];
+        while (fgets(line, sizeof(line), tf)) {
+            std::string ln = line;
+            size_t eq = ln.find('=');
+            std::string k;
+            if (eq == std::string::npos) {
+                // v34 baris tanpa "=" (Jus<emoji>): nama bagian awal
+                size_t cut = 0;
+                while (cut < ln.size() && (unsigned char)ln[cut] < 0x80 &&
+                       ln[cut] != ':' && ln[cut] != '\t' &&
+                       ln[cut] != '\r' && ln[cut] != '\n') cut++;
+                k = ln.substr(0, cut);
+            } else k = ln.substr(0, eq);
+            trim_str(k);
+            if (_stricmp(k.c_str(), "format") == 0 ||
+                _stricmp(k.c_str(), "lambang_barang") == 0 ||
+                _stricmp(k.c_str(), "lambang_tanggal") == 0 ||
+                _stricmp(k.c_str(), "lambang_pc") == 0 ||
+                _stricmp(k.c_str(), "emoji_orang") == 0 ||
+                _stricmp(k.c_str(), "emoji_tanggal") == 0 ||
+                _stricmp(k.c_str(), "emoji_pc") == 0 ||
+                _stricmp(k.c_str(), "emoji_barang_lain") == 0) continue;
+            tambah(k);
+        }
+        fclose(tf);
+    }
 }
 static void barang_save_locked() { // pemanggil sudah pegang BarangLock
-    FILE* f = fopen(data_path_write("barang.txt").c_str(), "w");
-    if (!f) return;
-    for (auto& b : g_barang) fprintf(f, "%s\n", b.c_str());
-    fclose(f);
+    // v35: dua salinan (Data\ + sebelah exe) SELALU disamakan.
+    // Dulu cuma Data\ yang ditulis; salinan exe basi bisa
+    // menghidupkan lagi barang yang sudah dihapus (Jus).
+    std::string isi;
+    for (auto& b : g_barang) isi += b + "\n";
+    const std::string paths[2] = {data_path_write("barang.txt"),
+                                  std::string(g_exeDir) + "\\barang.txt"};
+    for (auto& path : paths) {
+        FILE* f = fopen(path.c_str(), "wb");
+        if (!f) continue;
+        for (char c : isi) { if (c == '\n') fputs("\r\n", f); else fputc(c, f); }
+        fclose(f);
+    }
+}
+// v35: hapus/ubah nama barang juga di daftar lambang tagihan.txt
+// (dua salinan). Tanpa ini barang_load() menggabung nama lambang
+// lagi tiap baca, jadi barang yang dihapus hidup lagi.
+static void tagihan_lambang_ubah(const std::string& nama,
+                                 const std::string& namaBaru) {
+    const std::string paths[2] = {std::string(g_exeDir) + "\\tagihan.txt",
+                                  data_dir() + "\\tagihan.txt"};
+    for (auto& path : paths) {
+        FILE* f = fopen(path.c_str(), "rb");
+        if (!f) continue;
+        std::string t; char b[4096]; size_t n;
+        while ((n = fread(b, 1, sizeof(b), f)) > 0) t.append(b, n);
+        fclose(f);
+        std::string out; size_t a = 0; bool berubah = false;
+        while (a <= t.size()) {
+            size_t e = t.find('\n', a);
+            std::string ln = t.substr(a, e == std::string::npos
+                                          ? std::string::npos : e - a);
+            if (!ln.empty() && ln.back() == '\r') ln.pop_back();
+            std::string k; size_t eq = ln.find('=');
+            if (eq != std::string::npos) k = ln.substr(0, eq);
+            else { size_t cut = 0;
+                   while (cut < ln.size() && (unsigned char)ln[cut] < 0x80 &&
+                          ln[cut] != ':' && ln[cut] != '\t') cut++;
+                   k = ln.substr(0, cut); }
+            trim_str(k);
+            if (_stricmp(k.c_str(), nama.c_str()) == 0) {
+                berubah = true;
+                if (!namaBaru.empty()) {
+                    std::string v = eq != std::string::npos
+                        ? ln.substr(eq + 1) : ln.substr(k.size());
+                    trim_str(v);
+                    out += namaBaru + "=" + v + "\r\n";
+                } // namaBaru kosong = baris dibuang (hapus sengaja)
+            } else if (!ln.empty()) out += ln + "\r\n";
+            if (e == std::string::npos) break; a = e + 1;
+        }
+        if (!berubah) continue;
+        FILE* w = fopen(path.c_str(), "wb");
+        if (w) { fwrite(out.data(), 1, out.size(), w); fclose(w); }
+    }
 }
 static bool barang_add(const std::string& nama) {
     BarangLock _lock;
@@ -3604,6 +4011,7 @@ static bool barang_del(const std::string& nama) {
         if (g_barang[i] == nama) {
             g_barang.erase(g_barang.begin() + i);
             barang_save_locked();
+            tagihan_lambang_ubah(nama, ""); // v35 jangan hidup lagi
             return true;
         }
     }
@@ -3675,11 +4083,11 @@ static void akun_load() {
     }
     fclose(f);
 }
-static void akun_save_locked() { // pemanggil sudah pegang AkunLock
+static bool akun_save_locked() { // pemanggil sudah pegang AkunLock
     FILE* f = fopen(data_path_write("akun.txt").c_str(), "w");
-    if (!f) return;
+    if (!f) return false;
     for (auto& a : g_akun) fprintf(f, "%s\t%s\t%d\n", a.nama.c_str(), a.hash.c_str(), a.aktif);
-    fclose(f);
+    return fclose(f) == 0;
 }
 static bool akun_check(const std::string& nama, const std::string& pass) {
     AkunLock _lock;
@@ -3696,23 +4104,21 @@ static bool akun_add(const std::string& nama, const std::string& pass) {
     trim_str(nm);
     nm = utang_upper(nm); // v33.48: nama akun selalu huruf besar
     if (nm.empty() || pass.empty()) return false;
+    if (nm.size() > 40) nm = nm.substr(0, 40); // v23 potong dulu baru cek
     for (auto& a : g_akun) if (a.nama == nm) return false; // sudah ada
-    if (nm.size() > 40) nm = nm.substr(0, 40);
     Akun a; a.nama = nm;
     char hex[32];
     snprintf(hex, sizeof(hex), "%016llx", pw_hash(pass.c_str()));
     a.hash = hex; a.aktif = 1;
     g_akun.push_back(a);
-    akun_save_locked();
-    return true;
+    return akun_save_locked();
 }
 static bool akun_del(const std::string& nama) {
     AkunLock _lock;
     for (size_t i = 0; i < g_akun.size(); i++) {
         if (g_akun[i].nama == nama) {
             g_akun.erase(g_akun.begin() + i);
-            akun_save_locked();
-            return true;
+            return akun_save_locked();
         }
     }
     return false;
@@ -3720,7 +4126,7 @@ static bool akun_del(const std::string& nama) {
 static bool akun_set_aktif(const std::string& nama, int aktif) {
     AkunLock _lock;
     for (auto& a : g_akun) {
-        if (a.nama == nama) { a.aktif = aktif ? 1 : 0; akun_save_locked(); return true; }
+        if (a.nama == nama) { a.aktif = aktif ? 1 : 0; return akun_save_locked(); }
     }
     return false;
 }
@@ -3732,8 +4138,7 @@ static bool akun_reset_pass(const std::string& nama, const std::string& pass) {
             char hex[32];
             snprintf(hex, sizeof(hex), "%016llx", pw_hash(pass.c_str()));
             a.hash = hex;
-            akun_save_locked();
-            return true;
+            return akun_save_locked();
         }
     }
     return false;
@@ -3863,8 +4268,8 @@ static DWORD WINAPI server_client_thread(LPVOID param) {
             char resp[192];
             char dl[2] = {0, 0};
             if (g_driveLetter) dl[0] = g_driveLetter;
-            snprintf(resp, sizeof(resp), "HELLO GameMenuServer 30 CLOSEAFTER=%d MINIMIZE=%d QUEUE=%d ONEGAME=%d DRIVELOCK=%s PWHAS=%d",
-                     ca, mn, queue_count(), g_oneGame, dl, pw_has() ? 1 : 0);
+            snprintf(resp, sizeof(resp), "HELLO GameMenuServer 30 CLOSEAFTER=%d MINIMIZE=%d QUEUE=%d ONEGAME=%d DRIVELOCK=%s PWHAS=%d CANCLOSE=%d",
+                     ca, mn, queue_count(), g_oneGame, dl, pw_has() ? 1 : 0, g_canClose);
             if (!net_send_line(cs, resp)) break;
         } else if (line == "LIST") {
             if (!server_send_list(cs)) break;
@@ -3911,10 +4316,9 @@ static DWORD WINAPI server_client_thread(LPVOID param) {
                 if (!net_send_line(cs, "ERR")) break;
             }
         } else if (line == "PENGUMUMAN") {
-            std::string umum = read_text_file("pengumuman.txt");
-            for (char& c : umum) if (c == '\n' || c == '\t' || c == '\r') c = ' ';
-            trim_str(umum);
-            if (!net_send_line(cs, "PENGUMUMAN " + umum)) break;
+            // v32: teks berjalan khusus (teks-berjalan.txt) menang,
+            // kosong = pengumuman seperti lama
+            if (!net_send_line(cs, "PENGUMUMAN " + ticker_source_text())) break;
         } else if (line.rfind("UTANG_ADD ", 0) == 0) {
             // UTANG_ADD <nama>\t<barang>\t<harga>\t<jumlah>[\t<jam>]
             // PC = IP client (v33.1: tanpa reverse-lookup hostname), jam dari server
@@ -3965,6 +4369,14 @@ static DWORD WINAPI server_client_thread(LPVOID param) {
             if (!utang_send_list(cs, nm)) break;
         } else if (line == "BARANG_LIST") {
             if (!barang_send_list(cs)) break;
+        } else if (line == "KATEGORI_LIST") {
+            // v33 (Plus): pilihan kategori baku server -> client.
+            // Dibaca segar dari kategori.txt tiap request, jadi
+            // sesudah Simpan Pengaturan langsung terkirim.
+            std::string out;
+            for (auto& c : kategori_pilihan_load(true)) out += "KITEM " + c + "\n";
+            out += "END\n";
+            if (!net_send_all(cs, out.c_str(), (int)out.size())) break;
         } else if (line == "KECUALI1_LIST") {
             if (!except1_send_list(cs)) break;
         } else if (line == "GAMEEXE_LIST") {
@@ -4181,21 +4593,32 @@ static void prot_save_active() {
     fclose(f);
 }
 static void prot_load_keywords() {
-    char path[MAX_PATH];
-    snprintf(path, sizeof(path), "%s", data_path_read("kata-blokir.txt").c_str());
-    FILE* f = fopen(path, "r");
+    // v23 audit: kata-blokir-tambahan.txt ikut dimuat (dulu mati total).
+    // v30: dua file lama tetap dibaca digabung dedup di sini; tab
+    // Proteksi menampilkannya satu kotak, Simpan menulis satu file
+    // kata-blokir.txt lalu menghapus file tambahan lama.
     g_protKwCount = 0;
-    if (!f) return;
-    char line[256];
-    while (fgets(line, sizeof(line), f) && g_protKwCount < PROT_MAX_KW) {
-        trim(line);
-        if (!line[0] || line[0] == '#') continue;
-        for (char* p = line; *p; p++) *p = (char)tolower((unsigned char)*p);
-        strncpy(g_protKw[g_protKwCount], line, PROT_MAX_KW_LEN - 1);
-        g_protKw[g_protKwCount][PROT_MAX_KW_LEN - 1] = 0;
-        g_protKwCount++;
+    const char* files[2] = {"kata-blokir.txt", "kata-blokir-tambahan.txt"};
+    for (int fi = 0; fi < 2; fi++) {
+        char path[MAX_PATH];
+        snprintf(path, sizeof(path), "%s", data_path_read(files[fi]).c_str());
+        FILE* f = fopen(path, "r");
+        if (!f) continue;
+        char line[256];
+        while (fgets(line, sizeof(line), f) && g_protKwCount < PROT_MAX_KW) {
+            trim(line);
+            if (!line[0] || line[0] == '#') continue;
+            for (char* p = line; *p; p++) *p = (char)tolower((unsigned char)*p);
+            bool ada = false;
+            for (int i = 0; i < g_protKwCount; i++)
+                if (strcmp(g_protKw[i], line) == 0) ada = true;
+            if (ada) continue;
+            strncpy(g_protKw[g_protKwCount], line, PROT_MAX_KW_LEN - 1);
+            g_protKw[g_protKwCount][PROT_MAX_KW_LEN - 1] = 0;
+            g_protKwCount++;
+        }
+        fclose(f);
     }
-    fclose(f);
 }
 static void prot_send_ctrl_w() {
     INPUT in[4];
@@ -4311,8 +4734,8 @@ static void on_drop(HDROP hDrop) {
         std::string cover;
         if (ext == ".exe") {
             std::string rel = "covers\\" + sanitize_filename(name) + ".png";
-            std::string abs = std::string(g_dbDir) + "\\" + rel;
-            CreateDirectoryA((std::string(g_dbDir) + "\\covers").c_str(), NULL);
+            std::string abs = cover_abs(rel);
+            CreateDirectoryA(covers_dir().c_str(), NULL); // v20
             DWORD attr = GetFileAttributesA(abs.c_str());
             if (attr == INVALID_FILE_ATTRIBUTES) {
                 if (extract_exe_icon(path, rel)) cover = rel;
@@ -4523,7 +4946,7 @@ static void edit_refresh_info(EditDlg* d) {
 static void edit_load_poster(EditDlg* d) {
     delete d->poster; d->poster = nullptr;
     if (d->game.cover.empty()) return;
-    std::string p = std::string(g_dbDir) + "\\" + d->game.cover;  // 24 Nov 12:13: preview Edit Game baca cover dari folder database (sama kayak grid)
+    std::string p = cover_abs(d->game.cover);  // v20: ikut folder covers pilihan (sama kayak grid)
     Bitmap* b = Bitmap::FromFile(W(p).c_str());
     if (b && b->GetLastStatus() == Ok) d->poster = b;
     else delete b;
@@ -4537,7 +4960,7 @@ static bool edit_pick_file(HWND owner, const char* filter, const char* title, st
     ofn.lpstrFile = buf;
     ofn.nMaxFile = sizeof(buf);
     ofn.lpstrTitle = title;
-    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
     if (!GetOpenFileNameA(&ofn)) return false;
     out = buf;
     return true;
@@ -4585,8 +5008,8 @@ static LRESULT CALLBACK EditDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                 if (ext.empty()) ext = ".png";
                 std::string base = sanitize_filename(d->game.name.empty() ? base_name_noext(f) : d->game.name);
                 std::string rel = "covers\\" + base + ext;
-                std::string abs = std::string(g_dbDir) + "\\" + rel;
-                CreateDirectoryA((std::string(g_dbDir) + "\\covers").c_str(), NULL);
+                std::string abs = cover_abs(rel);
+                CreateDirectoryA(covers_dir().c_str(), NULL); // v20
                 // 24 Nov 12:17: GDI+ Bitmap::FromFile ngunci file cover yang lagi
                 // ditampilin (preview dialog ini + tile di grid). Lepasin dulu
                 // sebelum CopyFileA, kalau enggak copy gagal "being used by
@@ -4602,7 +5025,7 @@ static LRESULT CALLBACK EditDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                     for (auto& g : g_games) {
                         if (g.id == d->game.id) {
                             g.cover = rel;
-                            std::string p = std::string(g_dbDir) + "\\" + rel;
+                            std::string p = cover_abs(rel); // v20
                             Bitmap* b = Bitmap::FromFile(W(p).c_str());
                             if (b && b->GetLastStatus() == Ok) g.bmp = b;
                             else delete b;
@@ -4621,7 +5044,7 @@ static LRESULT CALLBACK EditDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                     edit_load_poster(d);
                     for (auto& g : g_games) {
                         if (g.id == d->game.id && !g.cover.empty()) {
-                            std::string p = std::string(g_dbDir) + "\\" + g.cover;
+                            std::string p = cover_abs(g.cover); // v20
                             Bitmap* b = Bitmap::FromFile(W(p).c_str());
                             if (b && b->GetLastStatus() == Ok) g.bmp = b;
                             else delete b;
@@ -4636,7 +5059,7 @@ static LRESULT CALLBACK EditDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
             if (edit_pick_file(hwnd, "Program (*.exe)\0*.exe\0", "Pilih exe buat ambil icon", f)) {
                 std::string base = sanitize_filename(d->game.name.empty() ? base_name_noext(f) : d->game.name);
                 std::string rel = "covers\\" + base + "-icon.png";
-                CreateDirectoryA((std::string(g_dbDir) + "\\covers").c_str(), NULL);
+                CreateDirectoryA(covers_dir().c_str(), NULL); // v20
                 if (extract_exe_icon(f, rel)) {
                     d->game.cover = rel;
                     edit_load_poster(d);
@@ -4722,6 +5145,20 @@ static bool edit_dialog(HWND parent, Game& gm) {
     {
         std::vector<std::string> seen = {"Online Game", "Offline Game"};
         for (auto& c : seen) SendMessageA(dlg.hCat, CB_ADDSTRING, 0, (LPARAM)c.c_str());
+        // v18: pilihan kategori baku (kategori.txt) ikut jadi pilihan,
+        // tetap bisa ketik manual nama lain
+#if GM_IS_SERVER
+        for (auto& c : kategori_pilihan_load(true)) {
+#else
+        for (auto& c : kategori_pilihan_load(false)) {
+#endif
+            bool dup = false;
+            for (auto& e : seen) if (kategori_sama(e, c)) { dup = true; break; }
+            if (!dup) {
+                seen.push_back(c);
+                SendMessageA(dlg.hCat, CB_ADDSTRING, 0, (LPARAM)c.c_str());
+            }
+        }
         for (auto& g : g_games) {
             if (std::find(seen.begin(), seen.end(), g.cat) == seen.end()) {
                 seen.push_back(g.cat);
@@ -4802,6 +5239,8 @@ static bool edit_dialog(HWND parent, Game& gm) {
 // di sebelah exe). Dialog ini baca/tulis kedua file itu, jadi Ade bisa atur
 // on/off, kata blokir, redirect, dan kill dari satu tempat — atau edit file
 // txt-nya langsung, sama saja.
+static bool cfg_is_locked(); static void cfg_lock_apply(bool lock,bool buatBackup=true); // v23
+static void kata_blokir_tambahan_hapus(); // v30 definisi di helper config bawah
 struct ProtDlg {
     bool saved = false, done = false;
     HWND hwnd = nullptr;
@@ -4875,7 +5314,10 @@ static LRESULT CALLBACK ProtDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                 trim_str(w);
                 if (!w.empty()) words.push_back(w);
             }
-            prot_write_files(active, red.c_str(), kill, words);
+            { bool wl=cfg_is_locked(); if(wl)cfg_lock_apply(false);
+              prot_write_files(active, red.c_str(), kill, words);
+              kata_blokir_tambahan_hapus(); // v30 daftar sudah gabungan, file tambahan lama jangan hidup lagi
+              if(wl)cfg_lock_apply(true,false); } // v23 simpan proteksi saat terkunci
             g_protActive = active;
             strncpy(g_protRedirect, red.c_str(), sizeof(g_protRedirect) - 1);
             g_protRedirect[sizeof(g_protRedirect) - 1] = 0;
@@ -4995,6 +5437,23 @@ static bool prot_settings_dialog(HWND parent) {
     HWND hCancel = CreateWindowA("BUTTON", "Batal",
         WS_VISIBLE | WS_CHILD, 450, 440, 90, 30, hwnd, (HMENU)IDCANCEL, NULL, NULL);
     SendMessageA(hCancel, WM_SETFONT, (WPARAM)f, TRUE);
+    { // v23 skala DPI subdialog proteksi (dulu kepotong di 125%)
+        typedef UINT (WINAPI *GetDpiForWindowFn)(HWND);
+        HMODULE u32 = GetModuleHandleA("user32.dll");
+        GetDpiForWindowFn fn = u32 ? (GetDpiForWindowFn)GetProcAddress(u32,"GetDpiForWindow") : nullptr;
+        double sc = fn ? fn(parent)/96.0 : 1.0;
+        if (sc > 1.01) {
+            std::vector<HWND> kids;
+            for (HWND k=GetWindow(hwnd,GW_CHILD); k; k=GetWindow(k,GW_HWNDNEXT)) kids.push_back(k);
+            for (HWND k: kids) { RECT r; GetWindowRect(k,&r); MapWindowPoints(NULL,hwnd,(LPPOINT)&r,2);
+                SetWindowPos(k,NULL,(int)(r.left*sc),(int)(r.top*sc),
+                    (int)((r.right-r.left)*sc),(int)((r.bottom-r.top)*sc),
+                    SWP_NOZORDER|SWP_NOACTIVATE); }
+            RECT wr; GetWindowRect(hwnd,&wr);
+            SetWindowPos(hwnd,NULL,0,0,(int)((wr.right-wr.left)*sc),(int)((wr.bottom-wr.top)*sc),
+                SWP_NOMOVE|SWP_NOZORDER);
+        }
+    }
     EnableWindow(parent, FALSE);
     ShowWindow(hwnd, SW_SHOW);
     SetFocus(dlg.hNew);
@@ -5043,12 +5502,18 @@ static bool pw_check(const char* s) {
     snprintf(hex, sizeof(hex), "%016llx", pw_hash(s));
     return strcmp(buf, hex) == 0;
 }
-static void pw_set(const char* s) {
+static bool pw_set(const char* s) {
     char path[MAX_PATH];
     snprintf(path, sizeof(path), "%s", data_path_write("password.txt").c_str());
-    if (!s || !s[0]) { remove(path); return; }
+    if (!s || !s[0]) {
+        remove(path);
+        remove((std::string(g_exeDir)+"\\password.txt").c_str()); // salinan lama
+        return !pw_has();
+    }
     FILE* f = fopen(path, "w");
-    if (f) { fprintf(f, "%016llx\n", pw_hash(s)); fclose(f); }
+    if (!f) return false;
+    fprintf(f, "%016llx\n", pw_hash(s));
+    return fclose(f) == 0;
 }
 #if GM_IS_CLIENT
 // v33.22: verifikasi password Pengaturan ke server (didefinisikan di bawah,
@@ -5242,6 +5707,7 @@ static bool pw_prompt_client(HWND parent) {
 // + isinya terbatas (cuma tab Tampilan + checkbox "Tampilkan teks berjalan").
 // Di SERVER tetap 5 tab lengkap + pw_prompt lokal.
 static void save_skin();
+static void load_skin(); // v23 Batal pulihkan skin
 // v2 gabungan: saklar ON/OFF chat (modul ChatGabung.c). Nilai
 // tersimpan di chat-onoff.txt sebelah exe gabungan (isi on/off,
 // default ON, bisa diedit manual). Berlaku langsung tanpa restart.
@@ -5263,13 +5729,253 @@ static bool chat_onoff_read() {
     return true;
 }
 
+
+// ---- v15: helper config dialog lengkap + proteksi file ----
+static std::string cfg_read_any(const char* name){
+  std::string p=data_path_read(name); FILE* f=fopen(p.c_str(),"rb");
+  if(!f){p=std::string(g_exeDir)+"\\"+name; f=fopen(p.c_str(),"rb");}
+  if(!f) return ""; std::string out; char b[4096]; size_t n;
+  while((n=fread(b,1,sizeof(b),f))>0) out.append(b,n); fclose(f);
+  std::string r; for(char c:out) if(c!='\r') r+=c; return r;
+}
+// v30: kata blokir utama + tambahan DIGABUNG jadi satu daftar
+// (Ade 14 Des 01:47: "gabungin aja ngapain ada 2"). File lama
+// dua-duanya dibaca, baris komentar/kosong dilewati, dedup
+// case-insensitive, urutan kemunculan pertama dipertahankan.
+static std::string kata_blokir_gabung(){
+  std::vector<std::string> kata;
+  const char* files[2]={"kata-blokir.txt","kata-blokir-tambahan.txt"};
+  for(int fi=0;fi<2;fi++){
+    std::string t=cfg_read_any(files[fi]); size_t a=0;
+    while(a<=t.size()){ size_t e=t.find('\n',a);
+      std::string ln=t.substr(a,e==std::string::npos?std::string::npos:e-a);
+      trim_str(ln);
+      if(!ln.empty()&&ln[0]!='#'){
+        bool ada=false;
+        for(auto &k:kata) if(_stricmp(k.c_str(),ln.c_str())==0) ada=true;
+        if(!ada) kata.push_back(ln);
+      }
+      if(e==std::string::npos)break; a=e+1; }
+  }
+  std::string out; for(auto &k:kata) out+=k+"\n"; return out;
+}
+// v30: sesudah gabungan tersimpan ke kata-blokir.txt, file
+// tambahan lama dihapus (Data + sebelah exe) biar kata yang
+// sudah dihapus Ade tidak hidup lagi pas dibaca ulang.
+static void kata_blokir_tambahan_hapus(){
+  remove(data_path_write("kata-blokir-tambahan.txt").c_str());
+  remove((std::string(g_exeDir)+"\\kata-blokir-tambahan.txt").c_str());
+}
+static std::string cfg_read_exe(const char* name){
+  // v23: file tab Chat/Tagihan/Jaringan dibaca sebelah exe saja,
+  // sama dengan pembaca ChatGabung (salinan basi di Data\ tidak menutupi)
+  std::string p=std::string(g_exeDir)+"\\"+name; FILE* f=fopen(p.c_str(),"rb");
+  if(!f) return ""; std::string out; char b[4096]; size_t n;
+  while((n=fread(b,1,sizeof(b),f))>0) out.append(b,n); fclose(f);
+  std::string r; for(char c:out) if(c!='\r') r+=c; return r;
+}
+static std::string g_saveFail; // v23 nama file yang gagal ditulis
+static bool cfg_write_any(const char* name,const std::string& txt,bool exeDir=false){
+  // v23 audit: isi sama dengan di disk = tidak ditulis ulang.
+  // v34: bandingkan salinan yang BENAR-BENAR akan ditulis.
+  // Dulu selalu cfg_read_any (Data\ dulu) walau exeDir=true, jadi
+  // kalau salinan Data\ kebetulan sama dengan isi baru, tulisan ke
+  // sebelah exe dilewati dan salinan exe (yang dibaca dialog
+  // Tagihan + bot) tetap basi -- baris lambang bisa hilang.
+  { std::string cur=exeDir?cfg_read_exe(name):cfg_read_any(name);
+    std::string norm; for(char c:txt) if(c!='\r') norm+=c;
+    if(cur==norm) return true; }
+  std::string p=exeDir?std::string(g_exeDir)+"\\"+name:data_path_write(name);
+  FILE* f=fopen(p.c_str(),"wb");
+  if(!f){ if(g_saveFail.find(name)==std::string::npos){ if(!g_saveFail.empty())g_saveFail+=", "; g_saveFail+=name; } return false; }
+  std::string out; for(char c:txt){ if(c=='\n') out+="\r\n"; else if(c!='\r') out+=c; }
+  bool ok=fwrite(out.data(),1,out.size(),f)==out.size();
+  if(fclose(f)!=0) ok=false;
+  if(!ok && g_saveFail.find(name)==std::string::npos){ if(!g_saveFail.empty())g_saveFail+=", "; g_saveFail+=name; }
+  return ok;
+}
+static std::string cfg_first_line(const std::string& t){
+  size_t e=t.find('\n'); std::string r=e==std::string::npos?t:t.substr(0,e); trim_str(r); return r;
+}
+static std::string cfg_line_n(const std::string& t,int idx){
+  size_t a=0; for(int i=0;;i++){ size_t e=t.find('\n',a); if(i==idx){std::string r=t.substr(a,e==std::string::npos?std::string::npos:e-a); trim_str(r); return r;} if(e==std::string::npos) return ""; a=e+1; }
+}
+static std::string scramble_enc(const std::string& in){
+  static const char* key="GameMenuPlus"; std::string out="ENC1:"; char h[4];
+  for(size_t i=0;i<in.size();i++){ snprintf(h,sizeof(h),"%02x",(unsigned char)(in[i]^key[i%12])); out+=h; } return out;
+}
+static std::string scramble_dec(const std::string& in){
+  if(in.rfind("ENC1:",0)!=0) return in; static const char* key="GameMenuPlus"; std::string out;
+  for(size_t i=5;i+1<in.size();i+=2){ unsigned int v=0; if(sscanf(in.substr(i,2).c_str(),"%02x",&v)!=1) break; out+=(char)(v^key[((i-5)/2)%12]); } return out;
+}
+static const char* CFG_LOCK_FILES[]={"tampilan.txt","skin.txt","harga.txt","pengumuman.txt","proteksi.txt","kata-blokir.txt","kata-blokir-tambahan.txt","kecuali-1game.txt","daftar-game.txt","password.txt","barang.txt","akun.txt","akun_pending.txt","pc-nama.txt","qris.png","qris.jpg","qris.jpeg","telegram.txt","server.txt","nama-pc.txt","nama-operator.txt","mode.txt","chat-onoff.txt","call-interval.txt","utang-path.txt","tagihan.txt","inbox-port.txt","kategori.txt","covers-path.txt","teks-berjalan.txt",nullptr};
+static bool cfg_is_locked(){ return file_exists((std::string(g_exeDir)+"\\config-lock.txt").c_str()); }
+static void cfg_icacls(const std::string& path,bool deny){
+  std::string cmd="icacls \""+path+"\" "+(deny?"/deny *S-1-1-0:(W,D)":"/remove:d *S-1-1-0")+" >nul 2>&1";
+  STARTUPINFOA si={sizeof(si)}; PROCESS_INFORMATION pi={}; si.dwFlags=STARTF_USESHOWWINDOW; si.wShowWindow=SW_HIDE;
+  std::string c="cmd.exe /c "+cmd;
+  if(CreateProcessA(NULL,(LPSTR)c.c_str(),NULL,NULL,FALSE,CREATE_NO_WINDOW,NULL,NULL,&si,&pi)){ WaitForSingleObject(pi.hProcess,5000); CloseHandle(pi.hThread); CloseHandle(pi.hProcess); }
+}
+static void cfg_lock_apply(bool lock,bool buatBackup){
+  ensure_data_dir();
+  if(lock){
+    if(buatBackup){
+    SYSTEMTIME st; GetLocalTime(&st); char ts[64]; snprintf(ts,sizeof(ts),"%04d%02d%02d-%02d%02d%02d",st.wYear,st.wMonth,st.wDay,st.wHour,st.wMinute,st.wSecond);
+    std::string bak=data_dir()+"\\backup-config"; CreateDirectoryA(bak.c_str(),NULL); bak+="\\"+std::string(ts); CreateDirectoryA(bak.c_str(),NULL);
+    for(int i=0;CFG_LOCK_FILES[i];i++){ if(strcmp(CFG_LOCK_FILES[i],"telegram.txt")==0) continue; // v23 token tidak dibackup plaintext
+      std::string src=cfg_read_any(CFG_LOCK_FILES[i]); if(!src.empty()||file_exists(data_path_read(CFG_LOCK_FILES[i]).c_str())){ FILE* f=fopen((bak+"\\"+CFG_LOCK_FILES[i]).c_str(),"wb"); if(f){fwrite(src.data(),1,src.size(),f);fclose(f);} } }
+    }
+    std::string tg=cfg_read_exe("telegram.txt");
+    if(!tg.empty()){ std::string a=cfg_line_n(tg,0),b=cfg_line_n(tg,1);
+      if(a.rfind("ENC1:",0)!=0) a=scramble_enc(a); if(!b.empty()&&b.rfind("ENC1:",0)!=0) b=scramble_enc(b);
+      cfg_write_any("telegram.txt",a+"\n"+b+"\n",true); }
+  } else {
+    std::string tg=cfg_read_exe("telegram.txt");
+    if(!tg.empty()) cfg_write_any("telegram.txt",scramble_dec(cfg_line_n(tg,0))+"\n"+scramble_dec(cfg_line_n(tg,1))+"\n",true);
+  }
+  for(int i=0;CFG_LOCK_FILES[i];i++){
+    std::string paths[2]={data_dir()+"\\"+CFG_LOCK_FILES[i],std::string(g_exeDir)+"\\"+CFG_LOCK_FILES[i]};
+    for(auto &path:paths){ if(!file_exists(path.c_str())) continue;
+      if(lock){ cfg_icacls(path,true); SetFileAttributesA(path.c_str(),FILE_ATTRIBUTE_HIDDEN|FILE_ATTRIBUTE_SYSTEM|FILE_ATTRIBUTE_READONLY); }
+      else { SetFileAttributesA(path.c_str(),FILE_ATTRIBUTE_NORMAL); cfg_icacls(path,false); }
+    }
+  }
+  std::string st=std::string(g_exeDir)+"\\config-lock.txt";
+  if(lock){ FILE* f=fopen(st.c_str(),"w"); if(f){fprintf(f,"locked=1\n");fclose(f);} SetFileAttributesA(st.c_str(),FILE_ATTRIBUTE_HIDDEN|FILE_ATTRIBUTE_SYSTEM|FILE_ATTRIBUTE_READONLY); }
+  else { SetFileAttributesA(st.c_str(),FILE_ATTRIBUTE_NORMAL); remove(st.c_str()); }
+}
+
+// v34: daftar lambang TIDAK boleh menghilangkan barang lama.
+// Screenshot Ade 14 Des 02:15: sesudah nambahin, Billing hilang
+// dari kotak (tinggal Jajanan/Es/Kopi). Akar: default
+// Billing/Jajanan/Es cuma diisi kalau tagihan.txt kosong TOTAL
+// (lamb.empty()&&tc.empty()), dan Simpan menulis isi kotak saja
+// -- sekali Billing kelewat dari kotak/file, hilang permanen.
+// Sekarang baca + simpan MENGGABUNG semua nama lama+baru dedup
+// (nama sama: nilai terbaru menang, urutan pertama dipertahankan)
+// dari DUA salinan tagihan.txt (sebelah exe + Data\), dan
+// Billing default SELALU ada. Hapus sengaja di kotak tetap
+// dihormati buat nama selain Billing (nama yang ada di kotak
+// awal dialog tapi dihapus Ade tidak dihidupkan lagi).
+static bool lambang_reserved(const std::string& k){
+  return _stricmp(k.c_str(),"format")==0||
+         _stricmp(k.c_str(),"lambang_barang")==0||
+         _stricmp(k.c_str(),"lambang_tanggal")==0||
+         _stricmp(k.c_str(),"lambang_pc")==0||
+         _stricmp(k.c_str(),"emoji_orang")==0||
+         _stricmp(k.c_str(),"emoji_tanggal")==0||
+         _stricmp(k.c_str(),"emoji_pc")==0||
+         _stricmp(k.c_str(),"emoji_barang_lain")==0;
+}
+static void lambang_parse_into(const std::string& t,
+    std::vector<std::pair<std::string,std::string>>& out){
+  size_t a=0;
+  while(a<=t.size()){ size_t e=t.find('\n',a);
+    std::string ln=t.substr(a,e==std::string::npos?std::string::npos:e-a);
+    size_t eq=ln.find('=');
+    if(eq==std::string::npos){
+      // v34 akar Jus hilang: Ade nambah baris tanpa "=" (mis.
+      // "Jus<emoji>" / "susu<emoji>"). Simpan lama menulis baris
+      // itu apa adanya, tapi baca ulang membuang baris tanpa "="
+      // -> buka lagi Jus tidak ada. Sekarang baris tanpa "="
+      // dipecah: nama = bagian awal, sisa = emoji, lalu
+      // disimpan normal sebagai Nama=emoji.
+      std::string tr=ln; trim_str(tr);
+      if(tr.empty()||tr[0]=='#'||tr[0]==';'){ if(e==std::string::npos)break; a=e+1; continue; }
+      size_t cut=0;
+      while(cut<tr.size()&&(unsigned char)tr[cut]<0x80&&
+            tr[cut]!=':'&&tr[cut]!='\t') cut++;
+      std::string k=tr.substr(0,cut), v=cut<tr.size()?tr.substr(cut):"";
+      trim_str(k); trim_str(v);
+      if(!v.empty()&&(v[0]==':'||v[0]=='\t')){ v=v.substr(1); trim_str(v); }
+      // nama bisa mengandung spasi di tengah; spasi pemisah emoji
+      // di ujung nama dibuang trim_str di atas.
+      if(!k.empty()&&!lambang_reserved(k)){
+        bool ada=false;
+        for(auto &p:out) if(_stricmp(p.first.c_str(),k.c_str())==0){
+          if(!v.empty()) p.second=v; ada=true; break; }
+        if(!ada) out.push_back({k,v});
+      }
+      if(e==std::string::npos)break; a=e+1; continue;
+    }
+    {
+      std::string k=ln.substr(0,eq), v=ln.substr(eq+1);
+      trim_str(k); trim_str(v);
+      if(!k.empty()&&k[0]!='#'&&k[0]!=';'&&!lambang_reserved(k)){
+        bool ada=false;
+        for(auto &p:out) if(_stricmp(p.first.c_str(),k.c_str())==0){
+          p.second=v; ada=true; break; } // nilai terbaru menang
+        if(!ada) out.push_back({k,v});
+      }
+    }
+    if(e==std::string::npos)break; a=e+1; }
+}
+static std::string lambang_lines(
+    const std::vector<std::pair<std::string,std::string>>& v){
+  std::string out; for(auto &p:v) out+=p.first+"="+p.second+"\n"; return out;
+}
+// Gabungan dua salinan tagihan.txt di disk + Billing default.
+static std::vector<std::pair<std::string,std::string>> lambang_disk_gabung(){
+  std::vector<std::pair<std::string,std::string>> v;
+  lambang_parse_into(cfg_read_exe("tagihan.txt"),v);
+  { std::string p=data_dir()+"\\tagihan.txt";
+    FILE* f=fopen(p.c_str(),"rb");
+    if(f){ std::string t; char b[4096]; size_t n;
+      while((n=fread(b,1,sizeof(b),f))>0) t.append(b,n); fclose(f);
+      std::string r; for(char c:t) if(c!='\r') r+=c;
+      lambang_parse_into(r,v); } }
+  // v35: nama yang cuma ada di barang.txt (dua salinan) ikut
+  // tampil di daftar lambang. Screenshot Ade 14 Des 02:28:
+  // daftar lambang cuma Es/Kopi, Billing/Jajanan hilang padahal
+  // masih ada di barang.txt/dropdown. Yang tidak dihapus Ade
+  // tidak boleh hilang; hapus sengaja dibersihkan dari dua
+  // file sekaligus (lihat Simpan + barang_del), jadi nama
+  // yang benar-benar dihapus tidak hidup lagi dari sini.
+  { const std::string bp[2]={data_dir()+"\\barang.txt",
+                             std::string(g_exeDir)+"\\barang.txt"};
+    for(auto &path:bp){ FILE* f=fopen(path.c_str(),"rb"); if(!f) continue;
+      std::string t; char b[4096]; size_t n;
+      while((n=fread(b,1,sizeof(b),f))>0) t.append(b,n); fclose(f);
+      size_t a=0;
+      while(a<=t.size()){ size_t e=t.find('\n',a);
+        std::string ln=t.substr(a,e==std::string::npos?std::string::npos:e-a);
+        size_t tab=ln.find('\t'); if(tab!=std::string::npos) ln=ln.substr(0,tab);
+        trim_str(ln); if(ln.size()>40) ln=ln.substr(0,40); trim_str(ln);
+        if(!ln.empty()){
+          bool ada=false;
+          for(auto &p:v) if(_stricmp(p.first.c_str(),ln.c_str())==0) ada=true;
+          if(!ada){
+            std::string em="\xF0\x9F\x93\xA6"; // paket
+            if(_stricmp(ln.c_str(),"Billing")==0) em="\xF0\x9F\x95\x90";
+            else if(_stricmp(ln.c_str(),"Jajanan")==0) em="\xF0\x9F\x8D\xBF";
+            else if(_stricmp(ln.c_str(),"Es")==0) em="\xF0\x9F\xA7\x8A";
+            else if(_stricmp(ln.c_str(),"Kopi")==0) em="\xE2\x98\x95";
+            else if(_stricmp(ln.c_str(),"Jus")==0) em="\xF0\x9F\xA7\x83";
+            v.push_back({ln,em}); } }
+        if(e==std::string::npos)break; a=e+1; } } }
+  bool adaBilling=false;
+  for(auto &p:v) if(_stricmp(p.first.c_str(),"Billing")==0) adaBilling=true;
+  if(!adaBilling) v.insert(v.begin(),{"Billing","\xF0\x9F\x95\x90"});
+  return v;
+}
+
 struct SetDlg {
     bool saved = false, done = false;
     HWND hwnd = nullptr;
     HWND hTab = nullptr;
     int curTab = 0;
-    HWND tabCtl[5][40];
-    int tabN[5] = {0, 0, 0, 0, 0};
+    HWND tabCtl[8][180]; // v24 grid emoji 111 tombol
+    int tabN[8] = {0,0,0,0,0,0,0,0};
+    // v21: scroll dialog + skala DPI. tabBase = rect kontrol sesudah
+    // diskala DPI (koordinat client dialog, scrollY=0).
+    RECT tabBase[8][180];
+    bool baseReady = false;
+    int scrollY = 0; int scrollTab[8]={0,0,0,0,0,0,0,0}; int wheelAcc=0;
+    int viewTop = 36, viewBot = 472; // area isi di antara tab dan tombol bawah (diskala)
+    int prevX = 12, prevY = 216, prevW = 60, prevH = 24; // kotak preview background (diskala)
+    HFONT hFontScaled = nullptr;
+    HFONT hListFont = nullptr; // v27 font monospace kotak daftar
+    HWND hApply = nullptr, hSave = nullptr, hCancel = nullptr;
     HWND hZoom = nullptr, hZoomPct = nullptr, hW = nullptr, hH = nullptr;
     HWND hSkin0 = nullptr, hSkin1 = nullptr, hProt = nullptr;
     HWND hPw1 = nullptr, hPw2 = nullptr, hPwStatus = nullptr;
@@ -5292,6 +5998,31 @@ struct SetDlg {
     bool bgImage = false;
     int bgW = 100, bgH = 100;
     Bitmap* bgThumb = nullptr;
+    HWND hJudul=nullptr,hHarga=nullptr,hUmumTxt=nullptr,hDaftarGame=nullptr,hKecuali=nullptr,hTickerTxt=nullptr; // v32
+    HWND hKata=nullptr,hRedirect=nullptr,hKill=nullptr,hLockStatus=nullptr;
+    HWND hCovers=nullptr,hKategori=nullptr,hKatPilih=nullptr,hGamesInfo=nullptr;
+    HWND hMode=nullptr,hServerIp=nullptr,hPort=nullptr,hInboxPort=nullptr,hNamaPc=nullptr,hPcNama=nullptr;
+    HWND hToken=nullptr,hChatId=nullptr,hOperator=nullptr,hCallInt=nullptr,hTokenDel=nullptr; bool origEnc=false;
+    HWND hTagFmt0=nullptr,hTagFmt1=nullptr,hTagIcon=nullptr,hTagDate=nullptr,hTagPc=nullptr,hTagLambang=nullptr,hUtangPath=nullptr;
+    HWND hTagEmojiOrang=nullptr,hTagEmojiTgl=nullptr,hTagEmojiPc=nullptr,hTagEmojiLain=nullptr; // v19
+    HWND hTagEmojiPick[4]={}; // v24 tombol Pilih per kotak ikon (target eksplisit)
+    double dpiScale=1.0; // v24 skala popup Pilih emoji ikut dialog
+    HWND hBgImgPath=nullptr,hQrisPath=nullptr; // v20 kotak path latar/QRIS
+    HWND hTagFocus=nullptr; // v22 kotak emoji terakhir fokus (tujuan pemilih emoji)
+    // v23 snapshot buat Batal/ESC/X: nilai global saat dialog dibuka
+    int snapZoom=0,snapW=0,snapH=0,snapSkin=0,snapCanClose=1,snapCloseAfter=0,
+        snapMinimize=0,snapTicker=1,snapPanelW=240,snapPanelQr=0,snapPanelQris=1,
+        snapPanelHarga=1,snapPanelUmum=1,snapPanelBuka=1,snapMaksimal=1,
+        snapOneGame=0,snapProt=0,snapBgW=100,snapBgH=100,snapPort=18899;
+    char snapDrive=0; bool snapBgCustom=false,snapBgImage=false;
+    COLORREF snapBgColor=RGB(27,27,47);
+    std::string snapJudul,snapBgFile,snapServer,snapDbPath,snapHarga,snapUmum,snapTickerText; // v32
+    // v23 backup file hasil browse (latar/QRIS) buat Batal
+    std::string bakBgPath,bakBgData,bakQrisPath,bakQrisData;
+    bool bakBgAda=false,bakBgSudah=false,bakQrisAda=false,bakQrisSudah=false;
+    HWND hEmojiBtns[EMOJI_PICK_N]={}; HFONT hEmojiFont=nullptr; // v22
+    std::string origToken,origChatId,origKategori;
+    std::string origLambang; // v34 isi kotak lambang pas dialog dibuka
 };
 static Bitmap* load_thumb(const char* file) {
     if (!file || !file[0]) return nullptr;
@@ -5305,18 +6036,99 @@ static SetDlg* g_sdlg = nullptr;
 // tab di dialog Pengaturan: daftarkan kontrol ke tab-nya, tampilkan
 // hanya kontrol tab aktif (tab lain di-hide, bukan di-destroy).
 static void tab_reg(SetDlg* d, int t, HWND h) {
-    if (t < 0 || t > 4 || !h) return;
-    if (d->tabN[t] < 40) d->tabCtl[t][d->tabN[t]++] = h;
+    if (t < 0 || t > 7 || !h) return;
+    if (d->tabN[t] < 180) d->tabCtl[t][d->tabN[t]++] = h;
+}
+static int setdlg_content_bot(SetDlg* d, int t) {
+    int bot = d->viewTop;
+    if (d->baseReady)
+        for (int j = 0; j < d->tabN[t]; j++)
+            if ((int)d->tabBase[t][j].bottom > bot) bot = (int)d->tabBase[t][j].bottom;
+    return bot + 8;
+}
+static int setdlg_max_scroll(SetDlg* d) {
+    int m = setdlg_content_bot(d, d->curTab) - d->viewBot;
+    return m > 0 ? m : 0;
+}
+// v21: terapkan scrollY ke kontrol tab aktif: geser dari rect dasar,
+// sembunyikan yang keluar area isi (di atas tab / di bawah tombol),
+// biar tidak menimpa tab control dan tombol Terapkan/Simpan/Batal.
+static void setdlg_apply_scroll(SetDlg* d) {
+    if (!d->baseReady) return;
+    int maxS = setdlg_max_scroll(d);
+    if (d->scrollY > maxS) d->scrollY = maxS;
+    if (d->scrollY < 0) d->scrollY = 0;
+    // v25 akar screenshot Ade 14 Des 01:15 (kontrol tumpang tindih/
+    // berbayang sesudah scroll): kontrol digeser satu-satu tanpa
+    // SWP_NOCOPYBITS dan parent cuma InvalidateRect(FALSE) tanpa
+    // erase, jadi gambar kontrol di posisi lama tidak pernah
+    // dihapus (WS_CLIPCHILDREN menahan cat parent di bawah anak).
+    // Kontrol yang tampil sebagian juga menimpa tab/tombol bawah.
+    // Fix: sembunyikan dulu yang keluar area, geser sisanya batch
+    // DeferWindowPos + NOCOPYBITS, clip region kontrol yang
+    // kepotong area isi, lalu RedrawWindow erase semua anak.
+    for (int i = 0; i < 8; i++)
+        for (int j = 0; j < d->tabN[i]; j++) {
+            HWND h = d->tabCtl[i][j];
+            if (i != d->curTab) { ShowWindow(h, SW_HIDE); continue; }
+            RECT r = d->tabBase[i][j];
+            int y = (int)r.top - d->scrollY;
+            int hh = (int)(r.bottom - r.top);
+            if (!(y + hh > d->viewTop && y < d->viewBot))
+                ShowWindow(h, SW_HIDE);
+        }
+    HDWP hdwp = BeginDeferWindowPos(200);
+    for (int j = 0; j < d->tabN[d->curTab]; j++) {
+        HWND h = d->tabCtl[d->curTab][j];
+        RECT r = d->tabBase[d->curTab][j];
+        int y = (int)r.top - d->scrollY;
+        int ww = (int)(r.right - r.left), hh = (int)(r.bottom - r.top);
+        if (!(y + hh > d->viewTop && y < d->viewBot)) continue;
+        // clip bagian yang keluar area isi (di atas tab / di bawah
+        // tombol) tanpa mengubah layout dalam kontrol
+        int clipTop = d->viewTop - y; if (clipTop < 0) clipTop = 0;
+        int clipBot = d->viewBot - y; if (clipBot > hh) clipBot = hh;
+        if (clipTop > 0 || clipBot < hh) {
+            HRGN rgn = CreateRectRgn(0, clipTop, ww, clipBot);
+            if (rgn) SetWindowRgn(h, rgn, FALSE); // rgn milik window
+        } else SetWindowRgn(h, NULL, FALSE);
+        if (hdwp) {
+            HDWP nh = DeferWindowPos(hdwp, h, NULL, (int)r.left, y, ww, hh,
+                SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOCOPYBITS);
+            if (nh) hdwp = nh;
+            else { EndDeferWindowPos(hdwp); hdwp = nullptr;
+                   SetWindowPos(h, NULL, (int)r.left, y, ww, hh,
+                       SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOCOPYBITS); }
+        } else SetWindowPos(h, NULL, (int)r.left, y, ww, hh,
+                       SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOCOPYBITS);
+    }
+    if (hdwp) EndDeferWindowPos(hdwp);
+    if (d->hwnd) {
+        SCROLLINFO si; si.cbSize = sizeof(si);
+        si.fMask = SIF_RANGE | SIF_PAGE | SIF_POS;
+        si.nMin = 0; si.nMax = setdlg_content_bot(d, d->curTab);
+        si.nPage = (UINT)(d->viewBot - d->viewTop);
+        si.nPos = d->scrollY;
+        SetScrollInfo(d->hwnd, SB_VERT, &si, TRUE);
+        ShowScrollBar(d->hwnd, SB_VERT, maxS > 0);
+        RedrawWindow(d->hwnd, NULL, NULL,
+            RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+    }
 }
 static void tab_show(SetDlg* d, int t) {
-    if (t < 0 || t > 4) t = 0;
+    if (t < 0 || t > 7) t = 0;
+    d->scrollTab[d->curTab] = d->scrollY; // v23 posisi scroll per tab diingat
     d->curTab = t;
-    for (int i = 0; i < 5; i++)
+    d->scrollY = d->scrollTab[t];
+    d->wheelAcc = 0;
+    if (d->baseReady) { setdlg_apply_scroll(d); return; }
+    for (int i = 0; i < 8; i++)
         for (int j = 0; j < d->tabN[i]; j++)
             ShowWindow(d->tabCtl[i][j], i == t ? SW_SHOW : SW_HIDE);
 }
 // Terapkan isi dialog ke jendela utama (TANPA menyimpan ke file dan TANPA
 // menutup dialog) — dipakai tombol Terapkan, dan juga oleh Simpan.
+static std::string dlg_text_utf8(HWND h);
 static void set_apply(SetDlg* d) {
     int zoom = (int)SendMessageA(d->hZoom, TBM_GETPOS, 0, 0);
     if (zoom < 50) zoom = 50; if (zoom > 200) zoom = 200;
@@ -5328,9 +6140,11 @@ static void set_apply(SetDlg* d) {
     if (w < 60) w = 60; if (w > 400) w = 400;
     if (h < 60) h = 60; if (h > 400) h = 400;
     g_baseW = w; g_baseH = h;
+    { char b[16]; snprintf(b,sizeof(b),"%d",w); SetWindowTextA(d->hW,b);
+      snprintf(b,sizeof(b),"%d",h); SetWindowTextA(d->hH,b); } // v23 clamp kelihatan
     g_skin = (SendMessageA(d->hSkin1, BM_GETCHECK, 0, 0) == BST_CHECKED) ? 1 : 0;
     g_protActive = (SendMessageA(d->hProt, BM_GETCHECK, 0, 0) == BST_CHECKED) ? 1 : 0;
-    g_canClose = (SendMessageA(d->hClose, BM_GETCHECK, 0, 0) == BST_CHECKED) ? 1 : 0;
+    if (IsWindowEnabled(d->hClose)) g_canClose = (SendMessageA(d->hClose, BM_GETCHECK, 0, 0) == BST_CHECKED) ? 1 : 0;
     // v33.1: checkbox "tutup sesudah main" — GLOBAL. Server: nilai ini yang
     // dikirim ke semua client via HELLO CLOSEAFTER (server sendiri tidak
     // pernah auto-close). Client: setting lokal kalau tidak terhubung.
@@ -5357,6 +6171,44 @@ static void set_apply(SetDlg* d) {
     apply_close_lock();
     g_bgColor = d->bgColor;
     g_bgCustom = d->bgCustom;
+    if (d->hBgImgPath) { // v20: ketik manual nama file latar di kotak
+        char bpb[MAX_PATH] = ""; GetWindowTextA(d->hBgImgPath, bpb, sizeof(bpb));
+        std::string bp = bpb; trim_str(bp);
+        if (bp != d->bgImageFile) {
+            if (bp.empty()) {
+                d->bgImageFile[0] = 0; d->bgImage = false;
+            } else {
+                std::string src = bp;
+                bool ada = GetFileAttributesA(src.c_str()) != INVALID_FILE_ATTRIBUTES;
+                if (!ada) { src = std::string(g_exeDir) + "\\" + bp;
+                    ada = GetFileAttributesA(src.c_str()) != INVALID_FILE_ATTRIBUTES; }
+                if (!ada) {
+                    MessageBoxA(d->hwnd, "File gambar latar tidak ketemu. Nama lama tetap dipakai.",
+                        "Pengaturan", MB_OK | MB_ICONWARNING);
+                    SetWindowTextA(d->hBgImgPath, d->bgImageFile);
+                } else if (src.find_first_of("\\/") != std::string::npos &&
+                           _stricmp(src.c_str(), (std::string(g_exeDir)+"\\"+bp).c_str()) != 0) {
+                    // path lengkap: salin ke sebelah exe seperti browse
+                    const char* dot = strrchr(bp.c_str(), '.');
+                    std::string ext = dot ? dot : ".jpg";
+                    for (auto& ch : ext) ch = (char)tolower((unsigned char)ch);
+                    std::string dstName = "background" + ext;
+                    std::string dst = std::string(g_exeDir) + "\\" + dstName;
+                    if (CopyFileA(src.c_str(), dst.c_str(), FALSE)) {
+                        strncpy(d->bgImageFile, dstName.c_str(), sizeof(d->bgImageFile) - 1);
+                        d->bgImageFile[sizeof(d->bgImageFile) - 1] = 0;
+                        d->bgImage = true; d->bgCustom = false;
+                        SetWindowTextA(d->hBgImgPath, d->bgImageFile);
+                    } else MessageBoxA(d->hwnd, "Gagal menyalin gambar latar.",
+                        "Pengaturan", MB_OK | MB_ICONWARNING);
+                } else {
+                    strncpy(d->bgImageFile, bp.c_str(), sizeof(d->bgImageFile) - 1);
+                    d->bgImageFile[sizeof(d->bgImageFile) - 1] = 0;
+                    d->bgImage = true; d->bgCustom = false;
+                }
+            }
+        }
+    }
     g_bgImage = d->bgImage;
     strncpy(g_bgImageFile, d->bgImageFile, sizeof(g_bgImageFile) - 1);
     g_bgImageFile[sizeof(g_bgImageFile) - 1] = 0;
@@ -5367,6 +6219,8 @@ static void set_apply(SetDlg* d) {
     if (bw < 10) bw = 10; if (bw > 300) bw = 300;
     if (bh < 10) bh = 10; if (bh > 300) bh = 300;
     g_bgW = bw; g_bgH = bh;
+    { char b[16]; snprintf(b,sizeof(b),"%d",bw); SetWindowTextA(d->hBgW,b);
+      snprintf(b,sizeof(b),"%d",bh); SetWindowTextA(d->hBgH,b); }
     // panel kiri + maximize (24 Nov 10:56, dari dialog Pengaturan)
     char pbw[16], pqr[16];
     GetWindowTextA(d->hPanelW, pbw, sizeof(pbw));
@@ -5374,7 +6228,10 @@ static void set_apply(SetDlg* d) {
     int pw = atoi(pbw); if (pw < 200) pw = 200; if (pw > 500) pw = 500;
     SIDEBAR_W = pw;
     int pq = atoi(pqr); if (pq < 0) pq = 0; if (pq > 220) pq = 220;
+    if (pq > 0 && pq < 80) pq = 80; // v23 efektif minimum 80, jangan simpan 1-79
     g_panelQr = pq;
+    { char b[16]; snprintf(b,sizeof(b),"%d",pw); SetWindowTextA(d->hPanelW,b);
+      snprintf(b,sizeof(b),"%d",pq); SetWindowTextA(d->hPanelQr,b); }
     g_panelQris = (SendMessageA(d->hPanelQris, BM_GETCHECK, 0, 0) == BST_CHECKED) ? 1 : 0;
     g_panelHarga = (SendMessageA(d->hPanelHarga, BM_GETCHECK, 0, 0) == BST_CHECKED) ? 1 : 0;
     g_panelUmum = (SendMessageA(d->hPanelUmum, BM_GETCHECK, 0, 0) == BST_CHECKED) ? 1 : 0;
@@ -5393,7 +6250,11 @@ static void set_apply(SetDlg* d) {
         char c = lb[0];
         if (c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
         // huruf C (drive sistem) selalu ditolak; kosong = mati
-        if (lockOn && c >= 'A' && c <= 'Z' && c != 'C') g_driveLetter = c;
+        if (lockOn && !(c >= 'A' && c <= 'Z' && c != 'C')) {
+            MessageBoxA(d->hwnd,"Kunci drive butuh huruf drive selain C (mis. F). Kunci drive dimatikan.","Pengaturan",MB_OK|MB_ICONWARNING);
+            SendMessageA(d->hDriveLock,BM_SETCHECK,BST_UNCHECKED,0);
+            g_driveLetter = 0;
+        } else if (lockOn) { g_driveLetter = c; char b[2]={c,0}; SetWindowTextA(d->hDriveLetter,b); }
         else g_driveLetter = 0;
     }
 #endif
@@ -5406,12 +6267,43 @@ static void set_apply(SetDlg* d) {
         char dbp[MAX_PATH];
         GetWindowTextA(d->hDb, dbp, sizeof(dbp));
         std::string np = dbp;
-        while (!np.empty() && (np.back() == ' ' || np.back() == '\t')) np.pop_back();
+        trim_str(np); // v23 spasi awal juga dibuang
         while (!np.empty() && np.back() == '\\') np.pop_back();
         if (np != g_dbPathCfg) {
-            g_dbPathCfg = np;
-            db_reopen();
+            std::string tujuan = np.empty() ? std::string(g_exeDir) : np;
+            bool adaDb = file_exists((tujuan+"\\games.db").c_str());
+            if (!adaDb && MessageBoxA(d->hwnd,
+                ("Folder database baru tidak punya games.db:\n"+tujuan+
+                 "\n\nDatabase lama TIDAK disalin, daftar game mulai kosong di folder itu. Lanjut?").c_str(),
+                "Folder Database", MB_YESNO|MB_ICONQUESTION) != IDYES) {
+                SetWindowTextA(d->hDb, g_dbPathCfg.c_str());
+            } else {
+                g_dbPathCfg = np;
+                db_reopen();
+            }
         }
+    }
+#endif
+    // v23 Terapkan juga judul + isi HARGA/PENGUMUMAN (dulu cuma Simpan)
+    if (d->hJudul) {
+        char jb[256] = ""; GetWindowTextA(d->hJudul, jb, sizeof(jb));
+        std::string j = jb; trim_str(j);
+        if (j.size() > 200) j = j.substr(0, 200);
+        g_judul = j.empty() ? "GameMenu+" : j;
+        update_display_title(); SetWindowTextA(g_hwnd, g_displayTitle.c_str());
+    }
+#if GM_IS_SERVER
+    if (d->hHarga) g_hargaText = dlg_text_utf8(d->hHarga);
+    if (d->hUmumTxt) g_umumText = dlg_text_utf8(d->hUmumTxt);
+    if (d->hTickerTxt) { // v32 Terapkan langsung tampil di strip
+        std::string t = dlg_text_utf8(d->hTickerTxt);
+        for (char& c : t) if (c == '\n' || c == '\t' || c == '\r') c = ' ';
+        trim_str(t);
+        if (t.empty()) { t = g_umumText;
+            for (char& c : t) if (c == '\n' || c == '\t' || c == '\r') c = ' ';
+            trim_str(t); }
+        g_tickerText = build_ticker_text(t);
+        g_tickerOff = 0;
     }
 #endif
     load_bg_image();
@@ -5421,6 +6313,976 @@ static void set_apply(SetDlg* d) {
     apply_tile_size();
     invalidate_full(g_hwnd);
 }
+
+static std::string dlg_text(HWND h){ if(!h) return ""; int n=GetWindowTextLengthA(h); std::string s(n+1,'\0'); GetWindowTextA(h,&s[0],n+1); s.resize(n); std::string r; for(char c:s) if(c!='\r') r+=c; return r; }
+// v27: EDIT multiline Windows cuma memutus baris di CRLF. Isi file
+// config di disk pakai LF saja (cfg_write_any), jadi kotak daftar
+// ANSI (daftar/kecuali 1-game, kata blokir, kategori, mapping PC)
+// tampil nyatu satu baris susah dibaca (screenshot Ade 14 Des
+// 01:28). Normalisasi semua akhir baris jadi CRLF sebelum masuk
+// kotak. dlg_text membuang \r lagi pas Simpan, file tetap LF.
+static std::string to_crlf(const std::string& s){
+  std::string r; r.reserve(s.size()+16);
+  for(size_t i=0;i<s.size();i++){
+    if(s[i]=='\r'){ r+="\r\n"; if(i+1<s.size()&&s[i+1]=='\n') i++; }
+    else if(s[i]=='\n') r+="\r\n";
+    else r+=s[i];
+  }
+  return r;
+}
+static bool dlg_check(HWND h){ return h && SendMessageA(h,BM_GETCHECK,0,0)==BST_CHECKED; }
+// v19: edit emoji WIDE (UTF-16) <-> file UTF-8. Edit ANSI lama merusak
+// emoji daftar lambang (tampil mojibake satu baris: byte UTF-8 dibaca
+// codepage ANSI + newline \n tanpa \r tidak jadi baris baru di EDIT
+// multiline). Semua kotak emoji/lambang tab Tagihan pakai jalur ini.
+static std::wstring utf8_to_w(const std::string& s){
+  std::string t; for(size_t i=0;i<s.size();i++){ if(s[i]=='\n' && (i==0||s[i-1]!='\r')) t+='\r'; t+=s[i]; }
+  if(t.empty()) return L"";
+  int n=MultiByteToWideChar(CP_UTF8,0,t.c_str(),(int)t.size(),NULL,0);
+  if(n<=0) return L"";
+  std::wstring w(n,L'\0');
+  MultiByteToWideChar(CP_UTF8,0,t.c_str(),(int)t.size(),&w[0],n);
+  return w;
+}
+static std::string dlg_text_utf8(HWND h){
+  if(!h) return "";
+  int n=GetWindowTextLengthW(h); if(n<=0) return "";
+  std::wstring w(n+1,L'\0'); GetWindowTextW(h,&w[0],n+1); w.resize(n);
+  int m=WideCharToMultiByte(CP_UTF8,0,w.c_str(),n,NULL,0,NULL,NULL);
+  if(m<=0) return "";
+  std::string s(m,'\0'); WideCharToMultiByte(CP_UTF8,0,w.c_str(),n,&s[0],m,NULL,NULL);
+  std::string r; for(char c:s) if(c!='\r') r+=c; return r;
+}
+
+
+// v26: impor/ekspor file txt (notepad) buat kotak daftar di
+// Pengaturan. Ade 14 Des 01:26: kata blokir tidak bisa upload
+// notepad. Format satu isi per baris. Impor MENGGABUNG ke daftar
+// yang sudah ada di kotak (dobel dilewati, yang lama tidak
+// hilang), baru tersimpan permanen sesudah klik Simpan
+// Pengaturan. Ekspor menulis isi kotak ke file txt pilihan.
+// keyMode 0 = dedup satu baris penuh, 1 = dedup nama sebelum =
+// (lambang Nama=emoji, mapping IP=nama; baris tanpa = dilewati).
+static std::string ie_key(std::string ln,int keyMode){
+  trim_str(ln);
+  if(keyMode==1){ size_t eq=ln.find('='); if(eq!=std::string::npos) ln=ln.substr(0,eq); trim_str(ln); }
+  for(char &c:ln) c=(char)tolower((unsigned char)c);
+  return ln;
+}
+static std::vector<std::string> ie_lines(const std::string& t){
+  std::vector<std::string> v; size_t a=0;
+  while(a<=t.size()){ size_t e=t.find('\n',a);
+    std::string ln=t.substr(a,e==std::string::npos?std::string::npos:e-a);
+    trim_str(ln); if(!ln.empty()) v.push_back(ln);
+    if(e==std::string::npos)break; a=e+1; }
+  return v;
+}
+static void ie_set_box(HWND box,bool wide,const std::vector<std::string>& v){
+  std::string t; for(auto &ln:v) t+=ln+"\r\n";
+  if(wide) SetWindowTextW(box,utf8_to_w(t).c_str());
+  else SetWindowTextA(box,t.c_str());
+}
+static void ie_import(HWND hwnd,HWND box,bool wide,int keyMode,const char* nama){
+  wchar_t file[MAX_PATH]=L"";
+  std::wstring initDir=utf8_to_w(g_exeDir);
+  std::wstring ttl=utf8_to_w(std::string("Impor ")+nama+" dari file txt (satu per baris)");
+  OPENFILENAMEW ofn={0}; ofn.lStructSize=sizeof(ofn); ofn.hwndOwner=hwnd;
+  ofn.lpstrFilter=L"File teks (*.txt)\0*.txt\0Semua file (*.*)\0*.*\0\0";
+  ofn.lpstrFile=file; ofn.nMaxFile=MAX_PATH; ofn.lpstrInitialDir=initDir.c_str();
+  ofn.lpstrTitle=ttl.c_str();
+  ofn.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_HIDEREADONLY|OFN_NOCHANGEDIR;
+  if(!GetOpenFileNameW(&ofn)||!file[0]) return;
+  FILE* f=_wfopen(file,L"rb");
+  if(!f){ MessageBoxA(hwnd,"File tidak bisa dibaca.","Impor txt",MB_OK|MB_ICONWARNING); return; }
+  std::string raw; char bb[8192]; size_t nn;
+  while((nn=fread(bb,1,sizeof(bb),f))>0) raw.append(bb,nn);
+  fclose(f);
+  std::string isi;
+  if(raw.size()>=2&&(unsigned char)raw[0]==0xFF&&(unsigned char)raw[1]==0xFE){
+    // notepad UTF-16LE -> UTF-8
+    int wn=(int)(raw.size()-2)/2;
+    int m=WideCharToMultiByte(CP_UTF8,0,(const wchar_t*)(raw.data()+2),wn,NULL,0,NULL,NULL);
+    if(m>0){ isi.resize(m); WideCharToMultiByte(CP_UTF8,0,(const wchar_t*)(raw.data()+2),wn,&isi[0],m,NULL,NULL); }
+  } else {
+    isi=raw;
+    if(isi.size()>=3&&(unsigned char)isi[0]==0xEF&&(unsigned char)isi[1]==0xBB&&(unsigned char)isi[2]==0xBF)
+      isi=isi.substr(3); // BOM UTF-8 notepad
+  }
+  std::vector<std::string> hasil=ie_lines(wide?dlg_text_utf8(box):dlg_text(box));
+  std::vector<std::string> keys;
+  for(auto &ln:hasil) keys.push_back(ie_key(ln,keyMode));
+  int tambah=0,dobel=0,lewat=0;
+  for(auto &ln:ie_lines(isi)){
+    if(ln[0]=='#'||ln[0]==';'){ lewat++; continue; }
+    if(keyMode==1&&ln.find('=')==std::string::npos){ lewat++; continue; }
+    std::string k=ie_key(ln,keyMode); bool ada=false;
+    for(auto &x:keys) if(x==k) ada=true;
+    if(ada){ dobel++; continue; }
+    keys.push_back(k); hasil.push_back(ln); tambah++;
+  }
+  ie_set_box(box,wide,hasil);
+  char msg[256];
+  snprintf(msg,sizeof(msg),"Impor %s: %d baris baru masuk, %d dobel dilewati, %d baris kosong/komentar/tidak sah dilewati.\n\nKlik Simpan Pengaturan biar tersimpan permanen.",nama,tambah,dobel,lewat);
+  MessageBoxA(hwnd,msg,"Impor txt",MB_OK|MB_ICONINFORMATION);
+}
+static void ie_export(HWND hwnd,HWND box,bool wide,const char* nama,const char* fileAwal){
+  std::vector<std::string> v=ie_lines(wide?dlg_text_utf8(box):dlg_text(box));
+  if(v.empty()){ MessageBoxA(hwnd,"Kotaknya kosong, tidak ada yang diekspor.","Ekspor txt",MB_OK|MB_ICONWARNING); return; }
+  wchar_t file[MAX_PATH]=L"";
+  std::wstring wawal=utf8_to_w(fileAwal);
+  if(wawal.size()<MAX_PATH) wcscpy(file,wawal.c_str());
+  std::wstring initDir=utf8_to_w(g_exeDir);
+  std::wstring ttl=utf8_to_w(std::string("Ekspor ")+nama+" ke file txt");
+  OPENFILENAMEW ofn={0}; ofn.lStructSize=sizeof(ofn); ofn.hwndOwner=hwnd;
+  ofn.lpstrFilter=L"File teks (*.txt)\0*.txt\0Semua file (*.*)\0*.*\0\0";
+  ofn.lpstrFile=file; ofn.nMaxFile=MAX_PATH; ofn.lpstrInitialDir=initDir.c_str();
+  ofn.lpstrTitle=ttl.c_str(); ofn.lpstrDefExt=L"txt";
+  ofn.Flags=OFN_PATHMUSTEXIST|OFN_OVERWRITEPROMPT|OFN_HIDEREADONLY|OFN_NOCHANGEDIR;
+  if(!GetSaveFileNameW(&ofn)||!file[0]) return;
+  FILE* f=_wfopen(file,L"wb");
+  if(!f){ MessageBoxA(hwnd,"File tidak bisa ditulis.","Ekspor txt",MB_OK|MB_ICONWARNING); return; }
+  for(auto &ln:v) fprintf(f,"%s\r\n",ln.c_str());
+  fclose(f);
+  char msg[192];
+  snprintf(msg,sizeof(msg),"Ekspor %s beres: %d baris tertulis ke file txt pilihan.",nama,(int)v.size());
+  MessageBoxA(hwnd,msg,"Ekspor txt",MB_OK|MB_ICONINFORMATION);
+}
+
+// v22: pemilih emoji bawaan tab Tagihan + paste emoji yang benar.
+// Akar bug screenshot Ade 14 Des 00:26 (copy-paste tidak kesimpen,
+// baris Kopi= kosong, ikon tampil kotak): loop pesan dialog masih
+// ANSI (GetMessageA/DispatchMessageA) sehingga emoji dari panel
+// emoji Windows/paste hilang sebelum masuk kotak EDIT wide, dan
+// font DEFAULT_GUI_FONT tidak punya glyph emoji (kotak). Fix:
+// loop dialog Pengaturan jadi wide, kotak emoji di-subclass buat
+// WM_PASTE baca CF_UNICODETEXT sendiri, font Segoe UI Emoji, plus
+// grid tombol emoji umum warnet (klik = masuk ke kotak fokus).
+static const char* EMOJI_PICK[EMOJI_PICK_N]={
+  "\xE2\x98\x95",
+  "\xF0\x9F\xA7\x8A",
+  "\xF0\x9F\x8D\xBF",
+  "\xF0\x9F\x95\x90",
+  "\xF0\x9F\x91\xA4",
+  "\xF0\x9F\x97\x93\xEF\xB8\x8F",
+  "\xF0\x9F\x96\xA5\xEF\xB8\x8F",
+  "\xF0\x9F\x93\xA6",
+  "\xF0\x9F\xA5\xA4",
+  "\xF0\x9F\x8D\x9C",
+  "\xF0\x9F\x8D\x94",
+  "\xF0\x9F\x8D\x9F",
+  "\xF0\x9F\x8D\xA9",
+  "\xF0\x9F\x8D\xAB",
+  "\xF0\x9F\x8D\xAC",
+  "\xF0\x9F\x8D\xAA",
+  "\xF0\x9F\xA7\x8B",
+  "\xF0\x9F\x8D\xB5",
+  "\xF0\x9F\x8E\xAE",
+  "\xF0\x9F\x96\xB1\xEF\xB8\x8F",
+  "\xE2\x8C\xA8\xEF\xB8\x8F",
+  "\xF0\x9F\x8E\xA7",
+  "\xF0\x9F\x93\xB1",
+  "\xF0\x9F\x92\xBB",
+  "\xF0\x9F\x96\xA8\xEF\xB8\x8F",
+  "\xF0\x9F\x94\x8B",
+  "\xE2\x8F\xB0",
+  "\xF0\x9F\x93\x85",
+  "\xF0\x9F\x92\xB0",
+  "\xF0\x9F\x92\xB5",
+  "\xF0\x9F\xAA\x99",
+  "\xE2\xAD\x90",
+  "\xF0\x9F\x94\xA5",
+  "\xE2\x9D\xA4\xEF\xB8\x8F",
+  "\xE2\x9C\x85",
+  "\xF0\x9F\x94\x94",
+  "\xF0\x9F\x8D\x8E",
+  "\xF0\x9F\x8D\x90",
+  "\xF0\x9F\x8D\x8A",
+  "\xF0\x9F\x8D\x8B",
+  "\xF0\x9F\x8D\x89",
+  "\xF0\x9F\x8D\x87",
+  "\xF0\x9F\x8D\x93",
+  "\xF0\x9F\xAB\x90",
+  "\xF0\x9F\x8D\x92",
+  "\xF0\x9F\x8D\x91",
+  "\xF0\x9F\xA5\xAD",
+  "\xF0\x9F\x8D\x8D",
+  "\xF0\x9F\xA5\xA5",
+  "\xF0\x9F\xA5\x9D",
+  "\xF0\x9F\x8D\x85",
+  "\xF0\x9F\xA5\x91",
+  "\xF0\x9F\x8D\x86",
+  "\xF0\x9F\xA5\x94",
+  "\xF0\x9F\xA5\x95",
+  "\xF0\x9F\x8C\xBD",
+  "\xF0\x9F\x8C\xB6\xEF\xB8\x8F",
+  "\xF0\x9F\xA5\x92",
+  "\xF0\x9F\xA5\xAC",
+  "\xF0\x9F\xA5\xA6",
+  "\xF0\x9F\xA7\x84",
+  "\xF0\x9F\xA7\x85",
+  "\xF0\x9F\x8D\x84",
+  "\xF0\x9F\xA5\x9C",
+  "\xF0\x9F\x8D\x9E",
+  "\xF0\x9F\xA5\x90",
+  "\xF0\x9F\xA5\x96",
+  "\xF0\x9F\xA5\xA8",
+  "\xF0\x9F\xA7\x80",
+  "\xF0\x9F\xA5\x9A",
+  "\xF0\x9F\x8D\xB3",
+  "\xF0\x9F\xA5\x9E",
+  "\xF0\x9F\xA7\x87",
+  "\xF0\x9F\xA5\x93",
+  "\xF0\x9F\x8D\x97",
+  "\xF0\x9F\x8D\x96",
+  "\xF0\x9F\x8C\xAD",
+  "\xF0\x9F\x8D\x95",
+  "\xF0\x9F\xAB\x93",
+  "\xF0\x9F\xA5\xAA",
+  "\xF0\x9F\x8C\xAE",
+  "\xF0\x9F\x8C\xAF",
+  "\xF0\x9F\xA5\x97",
+  "\xF0\x9F\x8D\xB2",
+  "\xF0\x9F\xA5\xA3",
+  "\xF0\x9F\x8D\x9D",
+  "\xF0\x9F\x8D\x9C",
+  "\xF0\x9F\x8D\xA3",
+  "\xF0\x9F\x8D\xA4",
+  "\xF0\x9F\x8D\xA6",
+  "\xF0\x9F\x8D\xA7",
+  "\xF0\x9F\x8D\xA8",
+  "\xF0\x9F\x8D\xB0",
+  "\xF0\x9F\x8E\x82",
+  "\xF0\x9F\x8D\xAE",
+  "\xF0\x9F\x8D\xAF",
+  "\xF0\x9F\xA5\x9B",
+  "\xF0\x9F\x8D\xBC",
+  "\xF0\x9F\x8D\xB5",
+  "\xF0\x9F\xA7\x83",
+  "\xF0\x9F\xA5\xA4",
+  "\xF0\x9F\xA7\x8B",
+  "\xF0\x9F\x8D\xBA",
+  "\xF0\x9F\x8D\xBB",
+  "\xF0\x9F\xA5\x82",
+  "\xF0\x9F\x8D\xB7",
+  "\xF0\x9F\xA5\x83",
+  "\xF0\x9F\x8D\xB8",
+  "\xF0\x9F\x8D\xB9",
+  "\xF0\x9F\xA7\x89",
+  "\xF0\x9F\x8D\xBE",
+};
+static WNDPROC g_emojiOldProc[8]={}; static HWND g_emojiHwnd[8]={};
+// v23: target pemilih emoji dicatat di subclass edit sendiri
+// (WM_SETFOCUS/klik), bukan cuma EN_SETFOCUS ke parent ANSI, dan
+// seleksi/kursor disimpan sebelum fokus pindah ke tombol grid.
+// Akar v22 (Ade 14 Des 00:39: grid ada tapi klik emoji tidak
+// nambah di kotak ikon): klik tombol grid merebut fokus dari
+// kotak ikon, seleksi "semua" hasil EN_SETFOCUS hilang, dan kotak
+// tujuan bisa tersembunyi sesudah dialog di-scroll ke grid --
+// sisipan tidak kelihatan / tidak masuk ke kotak yang dimaksud.
+static HWND g_emojiTarget=nullptr;
+static DWORD g_emojiSel0=0, g_emojiSel1=0; static bool g_emojiSelValid=false;
+static void emoji_record_target(HWND h,bool saveSel){
+  if(g_emojiTarget!=h&&!saveSel) g_emojiSelValid=false; // v23 seleksi basi
+  g_emojiTarget=h;
+  if(g_sdlg) g_sdlg->hTagFocus=h;
+  if(saveSel){
+    DWORD a=0,b=0; SendMessageW(h,EM_GETSEL,(WPARAM)&a,(LPARAM)&b);
+    g_emojiSel0=a; g_emojiSel1=b; g_emojiSelValid=true;
+  }
+}
+static LRESULT CALLBACK emoji_edit_proc(HWND h,UINT m,WPARAM w,LPARAM l){
+  WNDPROC old=nullptr;
+  for(int i=0;i<8;i++) if(g_emojiHwnd[i]==h) old=g_emojiOldProc[i];
+  if(m==WM_SETFOCUS) emoji_record_target(h,false);
+  if(m==WM_KILLFOCUS) emoji_record_target(h,true);
+  if(m==WM_PASTE){
+    if(OpenClipboard(h)){
+      std::wstring txt;
+      HANDLE hd=GetClipboardData(CF_UNICODETEXT);
+      if(hd){ const wchar_t* p=(const wchar_t*)GlobalLock(hd); if(p){ txt=p; GlobalUnlock(hd); } }
+      if(txt.empty()){
+        HANDLE ha=GetClipboardData(CF_TEXT);
+        if(ha){ const char* p=(const char*)GlobalLock(ha);
+          if(p){ std::string a=p; GlobalUnlock(ha);
+            int n=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,a.c_str(),(int)a.size(),NULL,0);
+            UINT cp=n>0?CP_UTF8:CP_ACP;
+            n=MultiByteToWideChar(cp,0,a.c_str(),(int)a.size(),NULL,0);
+            if(n>0){ txt.assign(n,L'\0'); MultiByteToWideChar(cp,0,a.c_str(),(int)a.size(),&txt[0],n); } } }
+      }
+      CloseClipboard();
+      if(!txt.empty()){
+        bool multi=(GetWindowLongW(h,GWL_STYLE)&ES_MULTILINE)!=0;
+        std::wstring out;
+        for(size_t i=0;i<txt.size();i++){
+          if(txt[i]==L'\r'||txt[i]==L'\n'){
+            if(!multi) continue;
+            if(txt[i]==L'\r'&&i+1<txt.size()&&txt[i+1]==L'\n') i++;
+            out+=L"\r\n";
+          } else out+=txt[i];
+        }
+        SendMessageW(h,EM_REPLACESEL,TRUE,(LPARAM)out.c_str());
+        return 0;
+      }
+    }
+    // v23: clipboard gagal/kosong = serahkan ke proc lama
+  }
+  if(m==WM_UNICHAR && w==UNICODE_NOCHAR) return TRUE; // v23 dukung Unicode
+  if(m==WM_UNICHAR && w!=UNICODE_NOCHAR){
+    wchar_t buf[3]={0,0,0};
+    if(w>=0x10000){ DWORD v=(DWORD)w-0x10000; buf[0]=(wchar_t)(0xD800+(v>>10)); buf[1]=(wchar_t)(0xDC00+(v&0x3FF)); }
+    else buf[0]=(wchar_t)w;
+    SendMessageW(h,EM_REPLACESEL,TRUE,(LPARAM)buf);
+    return TRUE;
+  }
+  LRESULT r=old?CallWindowProcW(old,h,m,w,l):DefWindowProcW(h,m,w,l);
+  // sesudah klik/ketik, kursor pindah: catat posisi terbaru buat grid
+  if(m==WM_LBUTTONDOWN||m==WM_LBUTTONUP||m==WM_KEYUP) emoji_record_target(h,true);
+  return r;
+}
+static void emoji_edit_install(HWND h){
+  for(int i=0;i<8;i++) if(!g_emojiHwnd[i]){
+    g_emojiHwnd[i]=h;
+    g_emojiOldProc[i]=(WNDPROC)SetWindowLongPtrW(h,GWLP_WNDPROC,(LONG_PTR)emoji_edit_proc);
+    return;
+  }
+}
+static void emoji_edit_uninstall_all(){
+  for(int i=0;i<8;i++){ g_emojiHwnd[i]=nullptr; g_emojiOldProc[i]=nullptr; }
+  g_emojiTarget=nullptr; g_emojiSelValid=false;
+}
+// v24: grid emoji di BAWAH tab Tagihan sekarang KHUSUS daftar
+// lambang (sisip di kursor tersimpan, mis. sesudah "Kopi=";
+// belum ada kursor lambang = sisip di akhir daftar). Akar laporan
+// Ade 14 Des 01:02 (susu masuk daftar lambang tapi kotak ikon
+// tidak berubah): jalur lama bergantung kotak terakhir diklik/
+// fokus, jadi emoji selalu masuk ke kotak terakhir itu (daftar
+// lambang), bukan ke kotak ikon yang dimaksud -- dan kotak ikon
+// harus di-scroll pergi buat mencapai grid. Kotak ikon sekarang
+// punya tombol Pilih sendiri di sebelahnya (popup, target
+// eksplisit, SetWindowText langsung) di bawah.
+static void emoji_insert_pick(int idx){
+  SetDlg* d=g_sdlg;
+  if(!d||idx<0||idx>=EMOJI_PICK_N) return;
+  HWND tgt=d->hTagLambang;
+  if(!tgt||!IsWindow(tgt)) return;
+  std::wstring em=utf8_to_w(EMOJI_PICK[idx]);
+  if(g_emojiSelValid&&g_emojiTarget==tgt)
+    SendMessageW(tgt,EM_SETSEL,g_emojiSel0,g_emojiSel1);
+  else {
+    int n=GetWindowTextLengthW(tgt);
+    SendMessageW(tgt,EM_SETSEL,n,n);
+  }
+  SendMessageW(tgt,EM_REPLACESEL,TRUE,(LPARAM)em.c_str());
+  DWORD a=0,b=0; SendMessageW(tgt,EM_GETSEL,(WPARAM)&a,(LPARAM)&b);
+  g_emojiSel0=a; g_emojiSel1=b; g_emojiSelValid=true;
+  g_emojiTarget=tgt; d->hTagFocus=tgt;
+  if(d->baseReady){
+    for(int j=0;j<d->tabN[7];j++) if(d->tabCtl[7][j]==tgt){
+      RECT r=d->tabBase[7][j]; int hh=(int)(r.bottom-r.top);
+      int y=(int)r.top-d->scrollY;
+      if(y<d->viewTop) d->scrollY=(int)r.top-d->viewTop;
+      else if(y+hh>d->viewBot) d->scrollY=(int)r.bottom-d->viewBot;
+      setdlg_apply_scroll(d);
+      break;
+    }
+  }
+  ShowWindow(tgt,SW_SHOW);
+  SetFocus(tgt);
+  SendMessageW(tgt,EM_SETSEL,g_emojiSel1,g_emojiSel1);
+  SendMessageW(tgt,EM_SCROLLCARET,0,0);
+}
+// v23: tombol grid tidak boleh merebut fokus (MA_NOACTIVATE) dan
+// kliknya ditangani langsung di WM_LBUTTONDOWN, jadi seleksi/
+// kursor kotak tujuan tidak hilang sebelum emoji dimasukkan.
+static WNDPROC g_emojiBtnOld[EMOJI_PICK_N]={};
+static HWND g_emojiBtnHwnd[EMOJI_PICK_N]={};
+static LRESULT CALLBACK emoji_btn_proc(HWND h,UINT m,WPARAM w,LPARAM l){
+  int idx=-1; WNDPROC old=nullptr;
+  for(int i=0;i<EMOJI_PICK_N;i++)
+    if(g_emojiBtnHwnd[i]==h){ idx=i; old=g_emojiBtnOld[i]; }
+  if(m==WM_MOUSEACTIVATE) return MA_NOACTIVATE;
+  if(m==WM_LBUTTONDOWN){ if(idx>=0) emoji_insert_pick(idx); return 0; }
+  if(m==WM_LBUTTONUP) return 0;
+  if(m==WM_KEYDOWN&&(w==VK_SPACE||w==VK_RETURN)){
+    if(idx>=0) emoji_insert_pick(idx); return 0;
+  }
+  return old?CallWindowProcW(old,h,m,w,l):DefWindowProcW(h,m,w,l);
+}
+static void emoji_btn_install(HWND h,int idx){
+  if(idx<0||idx>=EMOJI_PICK_N) return;
+  g_emojiBtnHwnd[idx]=h;
+  g_emojiBtnOld[idx]=(WNDPROC)SetWindowLongPtrW(h,GWLP_WNDPROC,(LONG_PTR)emoji_btn_proc);
+}
+static void emoji_btn_uninstall_all(){
+  for(int i=0;i<EMOJI_PICK_N;i++){ g_emojiBtnHwnd[i]=nullptr; g_emojiBtnOld[i]=nullptr; }
+}
+// v24: popup Pilih emoji per kotak ikon. Tombol Pilih di sebelah
+// kotak Ikon orang/kalender/komputer/barang lain membuka popup
+// ini dengan TARGET EKSPLISIT kotak itu; klik emoji langsung
+// SetWindowTextW ke kotak tersebut (isi lama diganti), popup
+// tutup, fokus balik ke kotak. Tidak bergantung fokus terakhir,
+// tidak perlu scroll dialog ke grid bawah.
+#define EMOJI_POP_BTN0 1000
+#define EMOJI_POP_CLEAR 1100
+#define EMOJI_POP_CANCEL 1101
+struct EmojiPop {
+  HWND hwnd=nullptr, target=nullptr, owner=nullptr;
+  bool done=false;
+  // v24 scroll: 111 emoji tidak muat sekali tampil di 1366x768
+  // scaling 125%, jadi area tombol di-scroll (wheel + scrollbar),
+  // tombol Kosongkan/Batal tetap nempel di bawah.
+  HWND btns[EMOJI_PICK_N]={};
+  bool insert=false; // v25 sisip di kursor daftar lambang (bukan ganti isi kotak)
+  int bw=40,bh=38,gap=4,cols=6,rows=0;
+  int scrollY=0, wheelAcc=0, viewH=0, contentH=0;
+};
+static EmojiPop* g_emojiPop=nullptr;
+static void emoji_pop_apply_scroll(EmojiPop* p){
+  if(!p||!p->hwnd) return;
+  int maxS=p->contentH-p->viewH; if(maxS<0) maxS=0;
+  if(p->scrollY>maxS) p->scrollY=maxS;
+  if(p->scrollY<0) p->scrollY=0;
+  // v25 repaint bersih sama dialog Pengaturan: sembunyikan yang
+  // keluar area, NOCOPYBITS, clip tombol kepotong tepi/footer,
+  // erase parent+anak (dulu gambar lama bisa berbayang).
+  for(int i=0;i<EMOJI_PICK_N;i++){
+    if(!p->btns[i]) continue;
+    int row=i/p->cols;
+    int y=p->gap+row*(p->bh+p->gap)-p->scrollY;
+    if(!(y+p->bh>0&&y<p->viewH)) ShowWindow(p->btns[i],SW_HIDE);
+  }
+  for(int i=0;i<EMOJI_PICK_N;i++){
+    if(!p->btns[i]) continue;
+    int col=i%p->cols, row=i/p->cols;
+    int x=p->gap+col*(p->bw+p->gap);
+    int y=p->gap+row*(p->bh+p->gap)-p->scrollY;
+    if(!(y+p->bh>0&&y<p->viewH)) continue;
+    int clipTop=-y; if(clipTop<0) clipTop=0;
+    int clipBot=p->viewH-y; if(clipBot>p->bh) clipBot=p->bh;
+    if(clipTop>0||clipBot<p->bh){
+      HRGN rgn=CreateRectRgn(0,clipTop,p->bw,clipBot);
+      if(rgn) SetWindowRgn(p->btns[i],rgn,FALSE);
+    } else SetWindowRgn(p->btns[i],NULL,FALSE);
+    SetWindowPos(p->btns[i],NULL,x,y,p->bw,p->bh,
+      SWP_NOZORDER|SWP_NOACTIVATE|SWP_SHOWWINDOW|SWP_NOCOPYBITS);
+  }
+  SCROLLINFO si; si.cbSize=sizeof(si);
+  si.fMask=SIF_RANGE|SIF_PAGE|SIF_POS;
+  si.nMin=0; si.nMax=p->contentH; si.nPage=(UINT)p->viewH; si.nPos=p->scrollY;
+  SetScrollInfo(p->hwnd,SB_VERT,&si,TRUE);
+  ShowScrollBar(p->hwnd,SB_VERT,maxS>0);
+  RedrawWindow(p->hwnd,NULL,NULL,
+    RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
+}
+static LRESULT CALLBACK EmojiPopProc(HWND hwnd,UINT msg,WPARAM wParam,LPARAM lParam){
+  EmojiPop* p=g_emojiPop;
+  switch(msg){
+  case WM_COMMAND: {
+    int id=LOWORD(wParam);
+    if(p && id>=EMOJI_POP_BTN0 && id<EMOJI_POP_BTN0+EMOJI_PICK_N){
+      std::wstring em=utf8_to_w(EMOJI_PICK[id-EMOJI_POP_BTN0]);
+      if(p->target && IsWindow(p->target)){
+        if(p->insert){
+          // v25 sisip di kursor daftar lambang tersimpan (mis.
+          // sesudah "Kopi="); belum ada kursor = di akhir daftar
+          if(g_emojiSelValid&&g_emojiTarget==p->target)
+            SendMessageW(p->target,EM_SETSEL,g_emojiSel0,g_emojiSel1);
+          else { int n=GetWindowTextLengthW(p->target);
+                 SendMessageW(p->target,EM_SETSEL,n,n); }
+          SendMessageW(p->target,EM_REPLACESEL,TRUE,(LPARAM)em.c_str());
+          DWORD a=0,b=0; SendMessageW(p->target,EM_GETSEL,(WPARAM)&a,(LPARAM)&b);
+          g_emojiSel0=a; g_emojiSel1=b; g_emojiSelValid=true;
+          g_emojiTarget=p->target;
+        } else {
+          SetWindowTextW(p->target,em.c_str()); // ganti isi kotak ikon
+          SendMessageW(p->target,EM_SETSEL,0,-1);
+        }
+      }
+      p->done=true; DestroyWindow(hwnd); return 0;
+    }
+    if(p && id==EMOJI_POP_CLEAR){
+      if(p->target && IsWindow(p->target)) SetWindowTextW(p->target,L"");
+      p->done=true; DestroyWindow(hwnd); return 0;
+    }
+    if(id==EMOJI_POP_CANCEL || id==IDCANCEL){
+      if(p) p->done=true;
+      DestroyWindow(hwnd); return 0;
+    }
+    break;
+  }
+  case WM_MOUSEWHEEL: {
+    if(p){
+      int delta=(short)HIWORD(wParam);
+      p->wheelAcc+=delta;
+      int steps=p->wheelAcc/120;
+      p->wheelAcc-=steps*120;
+      if(steps){ p->scrollY-=steps*(p->bh+p->gap); emoji_pop_apply_scroll(p); }
+    }
+    return 0;
+  }
+  case WM_VSCROLL: {
+    if(p){
+      int line=p->bh+p->gap;
+      switch(LOWORD(wParam)){
+      case SB_LINEUP:   p->scrollY-=line; break;
+      case SB_LINEDOWN: p->scrollY+=line; break;
+      case SB_PAGEUP:   p->scrollY-=p->viewH; break;
+      case SB_PAGEDOWN: p->scrollY+=p->viewH; break;
+      case SB_TOP:      p->scrollY=0; break;
+      case SB_BOTTOM:   p->scrollY=p->contentH; break;
+      case SB_THUMBTRACK: case SB_THUMBPOSITION: {
+        SCROLLINFO si; si.cbSize=sizeof(si); si.fMask=SIF_TRACKPOS;
+        GetScrollInfo(hwnd,SB_VERT,&si);
+        p->scrollY=si.nTrackPos; break;
+      }
+      }
+      emoji_pop_apply_scroll(p);
+    }
+    return 0;
+  }
+  case WM_KEYDOWN:
+    if(wParam==VK_ESCAPE){ if(p) p->done=true; DestroyWindow(hwnd); return 0; }
+    if(p&&(wParam==VK_PRIOR||wParam==VK_NEXT||wParam==VK_HOME||wParam==VK_END)){
+      if(wParam==VK_PRIOR) p->scrollY-=p->viewH;
+      if(wParam==VK_NEXT)  p->scrollY+=p->viewH;
+      if(wParam==VK_HOME)  p->scrollY=0;
+      if(wParam==VK_END)   p->scrollY=p->contentH;
+      emoji_pop_apply_scroll(p); return 0;
+    }
+    break;
+  case WM_CLOSE:
+    if(p) p->done=true;
+    DestroyWindow(hwnd); return 0;
+  case WM_DESTROY:
+    if(p) p->done=true;
+    return 0;
+  }
+  return DefWindowProcW(hwnd,msg,wParam,lParam);
+}
+static void emoji_pick_popup(SetDlg* d,HWND target,HWND anchor,const wchar_t* title,bool insert=false){
+  if(!d||!target||!IsWindow(target)||!IsWindowEnabled(target)) return;
+  static bool reg=false;
+  if(!reg){
+    WNDCLASSW wc={}; wc.lpfnWndProc=EmojiPopProc;
+    wc.hInstance=GetModuleHandleW(NULL);
+    wc.hCursor=LoadCursor(NULL,IDC_ARROW);
+    wc.hbrBackground=(HBRUSH)(COLOR_BTNFACE+1);
+    wc.lpszClassName=L"GameMenuEmojiPop";
+    RegisterClassW(&wc); reg=true;
+  }
+  double sc=d->dpiScale>0?d->dpiScale:1.0;
+  int bw=(int)(40*sc+0.5), bh=(int)(38*sc+0.5), gap=(int)(4*sc+0.5);
+  int cols=6, rows=(EMOJI_PICK_N+cols-1)/cols;
+  int contentH=gap+rows*(bh+gap);
+  int footerH=(int)(40*sc+0.5);
+  // v24: tinggi popup dibatasi area kerja monitor (1366x768
+  // scaling 125% tidak kepotong); sisa emoji di-scroll.
+  RECT work={0,0,1024,768};
+  HMONITOR mon=MonitorFromWindow(d->hwnd,MONITOR_DEFAULTTONEAREST);
+  MONITORINFO mi; mi.cbSize=sizeof(mi);
+  if(mon&&GetMonitorInfo(mon,&mi)) work=mi.rcWork;
+  int maxClientH=(int)((work.bottom-work.top)*0.85);
+  int viewH=contentH;
+  if(viewH+footerH>maxClientH) viewH=maxClientH-footerH;
+  if(viewH<bh+gap) viewH=bh+gap;
+  int cw=gap+cols*(bw+gap), ch=viewH+footerH;
+  RECT wr={0,0,cw,ch};
+  AdjustWindowRect(&wr,WS_POPUP|WS_CAPTION|WS_SYSMENU|WS_VSCROLL,FALSE);
+  int ww=wr.right-wr.left, wh=wr.bottom-wr.top;
+  RECT ar; GetWindowRect(anchor?anchor:target,&ar);
+  int x=ar.right-ww, y=ar.bottom+(int)(2*sc+0.5);
+  if(x<work.left) x=work.left;
+  if(x+ww>work.right) x=work.right-ww;
+  if(y+wh>work.bottom) y=ar.top-wh-(int)(2*sc+0.5);
+  if(y<work.top) y=work.top;
+  EmojiPop pop; pop.target=target; pop.owner=d->hwnd; pop.insert=insert;
+  pop.bw=bw; pop.bh=bh; pop.gap=gap; pop.cols=cols; pop.rows=rows;
+  pop.viewH=viewH; pop.contentH=contentH;
+  g_emojiPop=&pop;
+  HWND hwnd=CreateWindowExW(WS_EX_TOPMOST,L"GameMenuEmojiPop",title,
+    WS_POPUP|WS_CAPTION|WS_SYSMENU|WS_VSCROLL|WS_CLIPCHILDREN,
+    x,y,ww,wh,d->hwnd,NULL,GetModuleHandleW(NULL),NULL);
+  if(!hwnd){ g_emojiPop=nullptr; return; }
+  pop.hwnd=hwnd;
+  for(int i=0;i<EMOJI_PICK_N;i++){
+    int col=i%cols, row=i/cols;
+    HWND b=CreateWindowW(L"BUTTON",utf8_to_w(EMOJI_PICK[i]).c_str(),
+      WS_VISIBLE|WS_CHILD|BS_PUSHBUTTON|WS_TABSTOP,
+      gap+col*(bw+gap),gap+row*(bh+gap),bw,bh,
+      hwnd,(HMENU)(INT_PTR)(EMOJI_POP_BTN0+i),NULL,NULL);
+    pop.btns[i]=b;
+    if(d->hEmojiFont) SendMessageW(b,WM_SETFONT,(WPARAM)d->hEmojiFont,TRUE);
+  }
+  int by=viewH+(int)(5*sc+0.5); // footer tetap, tidak ikut scroll
+  HWND hClear=CreateWindowW(L"BUTTON",L"Kosongkan",
+    WS_VISIBLE|WS_CHILD|BS_PUSHBUTTON|WS_TABSTOP,
+    gap,by,(int)(110*sc+0.5),(int)(30*sc+0.5),
+    hwnd,(HMENU)(INT_PTR)EMOJI_POP_CLEAR,NULL,NULL);
+  HWND hCancel=CreateWindowW(L"BUTTON",L"Batal",
+    WS_VISIBLE|WS_CHILD|BS_PUSHBUTTON|WS_TABSTOP,
+    cw-gap-(int)(90*sc+0.5),by,(int)(90*sc+0.5),(int)(30*sc+0.5),
+    hwnd,(HMENU)(INT_PTR)EMOJI_POP_CANCEL,NULL,NULL);
+  if(insert) ShowWindow(hClear,SW_HIDE); // Kosongkan menghapus seluruh daftar lambang, jangan
+  if(d->hFontScaled){
+    SendMessageW(hClear,WM_SETFONT,(WPARAM)d->hFontScaled,TRUE);
+    SendMessageW(hCancel,WM_SETFONT,(WPARAM)d->hFontScaled,TRUE);
+  }
+  emoji_pop_apply_scroll(&pop);
+  EnableWindow(d->hwnd,FALSE);
+  ShowWindow(hwnd,SW_SHOW);
+  SetForegroundWindow(hwnd);
+  MSG m;
+  while(!pop.done && GetMessageW(&m,NULL,0,0)){
+    if(m.message==WM_KEYDOWN && m.wParam==VK_ESCAPE &&
+       (m.hwnd==hwnd || IsChild(hwnd,m.hwnd))){
+      pop.done=true; DestroyWindow(hwnd); break;
+    }
+    // v24: wheel di atas tombol emoji diteruskan ke popup (scroll)
+    if(m.message==WM_MOUSEWHEEL && m.hwnd && m.hwnd!=hwnd &&
+       IsChild(hwnd,m.hwnd)){
+      SendMessageW(hwnd,WM_MOUSEWHEEL,m.wParam,m.lParam); continue;
+    }
+    if(IsDialogMessageW(hwnd,&m)) continue;
+    TranslateMessage(&m);
+    DispatchMessageW(&m);
+  }
+  if(IsWindow(hwnd)) DestroyWindow(hwnd);
+  g_emojiPop=nullptr;
+  EnableWindow(d->hwnd,TRUE);
+  if(IsWindow(target)){ SetFocus(target);
+    if(insert&&g_emojiSelValid&&g_emojiTarget==target){
+      SendMessageW(target,EM_SETSEL,g_emojiSel1,g_emojiSel1);
+      SendMessageW(target,EM_SCROLLCARET,0,0);
+    } }
+  SetForegroundWindow(d->hwnd);
+  if(IsWindow(target)){
+    g_emojiTarget=target; d->hTagFocus=target;
+    SetFocus(target);
+    SendMessageW(target,EM_SETSEL,0,-1);
+  }
+}
+static bool set_validate(SetDlg* d){
+  // v23: nilai tidak sah ditolak sebelum dialog tutup, bukan diam-diam
+  std::string tok=dlg_text(d->hToken), cid=dlg_text(d->hChatId);
+  trim_str(tok); trim_str(cid);
+  if(!dlg_check(d->hTokenDel)){
+    if(!tok.empty()&&tok.find('*')==std::string::npos&&
+       (tok.find(':')==std::string::npos||tok.find(' ')!=std::string::npos)){
+      MessageBoxA(d->hwnd,"Token Telegram tidak sah (harus ada tanda : dan tanpa spasi).","Pengaturan",MB_OK|MB_ICONWARNING);
+      return false; }
+    if(!cid.empty()&&cid.find('*')==std::string::npos){
+      size_t a=(cid[0]=='-')?1:0; bool ok=cid.size()>a;
+      for(size_t i=a;i<cid.size();i++) if(cid[i]<'0'||cid[i]>'9') ok=false;
+      if(!ok){ MessageBoxA(d->hwnd,"Chat ID harus angka (boleh diawali -).","Pengaturan",MB_OK|MB_ICONWARNING); return false; } }
+  }
+  { std::string r=dlg_text(d->hRedirect); trim_str(r);
+    if(!r.empty()&&r.rfind("http://",0)!=0&&r.rfind("https://",0)!=0){
+      MessageBoxA(d->hwnd,"Redirect harus diawali http:// atau https:// (atau kosongkan).","Pengaturan",MB_OK|MB_ICONWARNING);
+      return false; } }
+  { std::string k=dlg_text(d->hKata);
+    int n=0; size_t a=0; bool panjang=false;
+    while(a<=k.size()){ size_t e=k.find('\n',a);
+      std::string ln=k.substr(a,e==std::string::npos?std::string::npos:e-a);
+      trim_str(ln); if(!ln.empty()&&ln[0]!='#'){ n++; if(ln.size()>63) panjang=true; }
+      if(e==std::string::npos)break; a=e+1; }
+    if(panjang||n>600)
+      MessageBoxA(d->hwnd,"Kata blokir: yang lebih dari 63 huruf terpotong, maksimal 600 kata yang dipakai.","Pengaturan",MB_OK|MB_ICONWARNING); }
+  int p=atoi(dlg_text(d->hPort).c_str()), ip2=atoi(dlg_text(d->hInboxPort).c_str());
+  if(p>=1&&p<=65535&&ip2>=1&&ip2<=65535&&p==ip2){
+    MessageBoxA(d->hwnd,"Port GameMenu dan port inbox chat tidak boleh sama.","Pengaturan",MB_OK|MB_ICONWARNING);
+    return false; }
+  return true;
+}
+static void set_save_extra(SetDlg* d){
+  bool wasLocked=cfg_is_locked(); if(wasLocked) cfg_lock_apply(false);
+  std::string judul=dlg_text(d->hJudul); trim_str(judul);
+  if(judul.size()>200) judul=judul.substr(0,200);
+  g_judul=judul.empty()?"GameMenu+":judul; update_display_title(); SetWindowTextA(g_hwnd,g_displayTitle.c_str());
+#if GM_IS_SERVER
+  // v23: harga/pengumuman/daftar/kecuali milik server; client tidak
+  // menulis file lokalnya (bisa mengalahkan default kalau jadi server)
+  cfg_write_any("harga.txt",dlg_text_utf8(d->hHarga)); cfg_write_any("pengumuman.txt",dlg_text_utf8(d->hUmumTxt)); cfg_write_any("teks-berjalan.txt",dlg_text_utf8(d->hTickerTxt)); // v32
+  cfg_write_any("daftar-game.txt",dlg_text(d->hDaftarGame)); cfg_write_any("kecuali-1game.txt",dlg_text(d->hKecuali));
+  gameexe_load(); except1_load(); // penjaga 1-game server langsung pakai daftar baru
+#endif
+  cfg_write_any("kata-blokir.txt",dlg_text(d->hKata)); kata_blokir_tambahan_hapus(); // v30 satu file
+  { std::string r=dlg_text(d->hRedirect); trim_str(r); strncpy(g_protRedirect,r.c_str(),sizeof(g_protRedirect)-1); g_protRedirect[sizeof(g_protRedirect)-1]=0; g_protKill=dlg_check(d->hKill)?1:0;
+    char buf[768]; snprintf(buf,sizeof(buf),"aktif=%d\nredirect=%s\nkill=%d\n",g_protActive,g_protRedirect,g_protKill); cfg_write_any("proteksi.txt",buf); }
+  // v26: kotak Barang Tagihan tab Database DIHAPUS (Ade: sudah ada
+  // di tab Tagihan, ngapain lagi di situ). Simpan Pengaturan dari
+  // tab Database TIDAK menulis/menimpa barang.txt lagi; nama barang
+  // baru dari daftar lambang tab Tagihan digabung di bawah (yang
+  // lama tidak hilang). Hapus/ubah nama barang tetap lewat dialog
+  // Daftar Barang di jendela Tagihan server.
+#if GM_IS_SERVER
+  // v17: akun diubah lewat form (tombol Tambah/Simpan/Hapus), bukan teks mentah.
+  { // kategori: rename urutan sama; baris ekstra = kategori baru (kategori.txt)
+    std::string old=d->origKategori, nw=dlg_text(d->hKategori);
+    auto lines=[](std::string t){ std::vector<std::string> v; size_t a=0; while(a<=t.size()){size_t e=t.find('\n',a); std::string r=t.substr(a,e==std::string::npos?std::string::npos:e-a); trim_str(r); if(!r.empty())v.push_back(r); if(e==std::string::npos)break; a=e+1;} return v; };
+    auto ov=lines(old), nv=lines(nw);
+    // v18: pilihan baku ikut diganti nama / ditambah, tanpa dobel
+    auto pilihan=kategori_pilihan_load(true); bool pilihanBerubah=false;
+    if(nv.size()<ov.size()){
+      MessageBoxA(d->hwnd,"Baris kategori berkurang, kategori tidak diubah biar tidak salah sasaran. Hapus pilihan lewat tombol Hapus Pilihan.","Pengaturan",MB_OK|MB_ICONWARNING);
+    }
+    if(nv.size()==ov.size()){
+      // v23 audit: validasi dulu (bawaan/duplikat/target ada ditolak),
+      // rename dua fase nama sementara + DbLock + cek hasil DB,
+      // tukar baris Action<->Sport tidak lagi menggabung semua game
+      struct Ren{std::string dari,ke;}; std::vector<Ren> rens; bool batal=false;
+      for(size_t i=0;i<ov.size()&&!batal;i++) if(!kategori_sama(ov[i],nv[i])){
+        if(kategori_sama(ov[i],"All Game")||kategori_sama(ov[i],"Online Game")||kategori_sama(ov[i],"Offline Game")||
+           kategori_sama(nv[i],"All Game")||kategori_sama(nv[i],"Online Game")||kategori_sama(nv[i],"Offline Game")){
+          MessageBoxA(d->hwnd,"Kategori bawaan Online/Offline/All Game tidak bisa diganti nama.","Pengaturan",MB_OK|MB_ICONWARNING); batal=true; break; }
+        for(size_t j=0;j<nv.size();j++) if(j!=i&&kategori_sama(nv[j],nv[i])){
+          MessageBoxA(d->hwnd,("Nama kategori \""+nv[i]+"\" sudah ada, rename dibatalkan biar game tidak nyatu.").c_str(),"Pengaturan",MB_OK|MB_ICONWARNING); batal=true; break; }
+        if(!batal) rens.push_back({ov[i],nv[i]});
+      }
+      if(!batal&&!rens.empty()){
+        bool dbOk=true;
+        if(g_db){ DbLock _lk;
+          auto upd=[&](const std::string& ke,const std::string& dari){
+            sqlite3_stmt* st=nullptr;
+            if(sqlite3_prepare_v2(g_db,"UPDATE games SET category=? WHERE category=?",-1,&st,nullptr)!=SQLITE_OK) return false;
+            sqlite3_bind_text(st,1,ke.c_str(),-1,SQLITE_TRANSIENT);
+            sqlite3_bind_text(st,2,dari.c_str(),-1,SQLITE_TRANSIENT);
+            int rc=sqlite3_step(st); sqlite3_finalize(st);
+            return rc==SQLITE_DONE; };
+          for(size_t i=0;i<rens.size()&&dbOk;i++)
+            dbOk=upd("__gm_rename_"+std::to_string(i)+"__",rens[i].dari);
+          for(size_t i=0;i<rens.size()&&dbOk;i++)
+            dbOk=upd(rens[i].ke,"__gm_rename_"+std::to_string(i)+"__");
+        }
+        if(!dbOk) MessageBoxA(d->hwnd,"Gagal menyimpan rename kategori ke database.","Pengaturan",MB_OK|MB_ICONWARNING);
+        else {
+          for(auto &r:rens){
+            for(auto &g:g_games) if(kategori_sama(g.cat,r.dari)) g.cat=r.ke;
+            for(auto &c:pilihan) if(kategori_sama(c,r.dari)){ c=r.ke; pilihanBerubah=true; }
+          }
+          d->origKategori=nw;
+        }
+      }
+    }
+    if(nv.size()>ov.size()) for(size_t i=ov.size();i<nv.size();i++){
+      if(kategori_sama(nv[i],"All Game")||kategori_sama(nv[i],"Online Game")||kategori_sama(nv[i],"Offline Game")) continue;
+      bool ada=false; for(auto &c:pilihan) if(kategori_sama(c,nv[i])) ada=true;
+      if(!ada){ pilihan.push_back(nv[i]); pilihanBerubah=true; }
+    }
+    if(pilihanBerubah) kategori_pilihan_save(pilihan);
+    fill_categories();
+  }
+#endif
+  { // v23 audit: mode peran dipaksa exe server/client, kotak cuma
+    // tampilan; mode.txt tidak ditulis (format lama nama komputer aman)
+    std::string ip=dlg_text(d->hServerIp); trim_str(ip);
+    if(!ip.empty()){g_serverHost=ip; cfg_write_any("server.txt",ip+"\n",true);}
+    else MessageBoxA(d->hwnd,"IP server kosong, IP lama tetap dipakai.","Pengaturan",MB_OK|MB_ICONWARNING);
+    int p=atoi(dlg_text(d->hPort).c_str());
+    if(p>=1&&p<=65535) g_serverPort=p;
+    else MessageBoxA(d->hwnd,"Port GameMenu harus 1-65535, port lama tetap dipakai.","Pengaturan",MB_OK|MB_ICONWARNING);
+    int ip2=atoi(dlg_text(d->hInboxPort).c_str());
+    if(ip2>=1&&ip2<=65535){ char b[32]; snprintf(b,sizeof(b),"%d\n",ip2); cfg_write_any("inbox-port.txt",b,true); }
+    else MessageBoxA(d->hwnd,"Port inbox chat harus 1-65535, port lama tetap dipakai.","Pengaturan",MB_OK|MB_ICONWARNING);
+    std::string npc=dlg_text(d->hNamaPc); trim_str(npc);
+    if(!npc.empty()&&npc[0]!=';') cfg_write_any("nama-pc.txt",npc+"\n",true);
+    else remove((std::string(g_exeDir)+"\\nama-pc.txt").c_str()); // kosong = nama komputer
+#if GM_IS_SERVER
+    cfg_write_any("pc-nama.txt",dlg_text(d->hPcNama));
+    { // chat membaca pc-nama di folder file Tagihan: salin ke sana juga
+      std::string up=dlg_text_utf8(d->hUtangPath); trim_str(up);
+      if(!up.empty()){ size_t sl=up.find_last_of("\\/");
+        if(sl!=std::string::npos){ std::string dir=up.substr(0,sl);
+          std::string tujuan=(dir.size()>2&&dir[1]==':')?dir+"\\pc-nama.txt"
+                             :std::string(g_exeDir)+"\\"+dir+"\\pc-nama.txt";
+          FILE* f=fopen(tujuan.c_str(),"wb");
+          if(f){ std::string isi=dlg_text(d->hPcNama);
+            for(char c:isi){ if(c=='\n')fputs("\r\n",f); else if(c!='\r')fputc(c,f); }
+            fclose(f); } } } }
+#endif
+    std::string tok=dlg_text(d->hToken), cid=dlg_text(d->hChatId); trim_str(tok); trim_str(cid);
+    if(dlg_check(d->hTokenDel)){ tok=""; cid=""; }
+    else {
+      if(tok.empty()||tok.find('*')!=std::string::npos) tok=d->origToken;
+      if(cid.empty()||cid.find('*')!=std::string::npos) cid=d->origChatId;
+    }
+    { std::string wtok=tok,wcid=cid;
+      if(d->origEnc&&!cfg_is_locked()&&!tok.empty()){ wtok=scramble_enc(tok); wcid=cid.empty()?cid:scramble_enc(cid); }
+      cfg_write_any("telegram.txt",wtok+"\n"+wcid+"\n",true); }
+    d->origToken=tok; d->origChatId=cid;
+    std::string op=dlg_text_utf8(d->hOperator); trim_str(op);
+    cfg_write_any("nama-operator.txt",op.empty()?std::string(""):op+"\n",true);
+    { std::string civ=dlg_text(d->hCallInt); trim_str(civ);
+      bool angka=!civ.empty(); for(char c:civ) if(c<'0'||c>'9') angka=false;
+      int ci=angka?atoi(civ.c_str()):0;
+      if(!angka||ci<3||ci>30)
+        MessageBoxA(d->hwnd,"Interval panggilan harus angka 3-30, nilai lama tetap dipakai.","Pengaturan",MB_OK|MB_ICONWARNING);
+      else { char b[32]; snprintf(b,sizeof(b),"%d\n",ci);
+        cfg_write_any("call-interval.txt",b,true); SetWindowTextA(d->hCallInt,b); } }
+  }
+  { std::string t="format="; t+=dlg_check(d->hTagFmt0)?"ringkas\n":"detail\n";
+    t+="lambang_barang="+std::string(dlg_check(d->hTagIcon)?"1\n":"0\n");
+    t+="lambang_tanggal="+std::string(dlg_check(d->hTagDate)?"1\n":"0\n");
+    t+="lambang_pc="+std::string(dlg_check(d->hTagPc)?"1\n":"0\n");
+    { std::string e;
+      e=dlg_text_utf8(d->hTagEmojiOrang); trim_str(e); t+="emoji_orang="+e+"\n";
+      e=dlg_text_utf8(d->hTagEmojiTgl);   trim_str(e); t+="emoji_tanggal="+e+"\n";
+      e=dlg_text_utf8(d->hTagEmojiPc);    trim_str(e); t+="emoji_pc="+e+"\n";
+      e=dlg_text_utf8(d->hTagEmojiLain);  trim_str(e); t+="emoji_barang_lain="+e+"\n";
+    }
+    // v34: simpan = gabung isi kotak + nama lama di dua salinan
+    // tagihan.txt dedup, Billing default selalu ada. Nama yang
+    // ada di kotak awal dialog tapi dihapus Ade dihormati
+    // (kecuali Billing); nama lama yang kelewat dari kotak
+    // karena salinan basi tidak hilang lagi.
+    std::vector<std::pair<std::string,std::string>> lambGab;
+    std::vector<std::string> lambHapus; // v35 dihapus sengaja di kotak
+    { std::vector<std::pair<std::string,std::string>> kotak, awal;
+      lambang_parse_into(dlg_text_utf8(d->hTagLambang),kotak);
+      lambang_parse_into(d->origLambang,awal);
+      auto diKotak=[&](const std::string& k){
+        for(auto &p:kotak) if(_stricmp(p.first.c_str(),k.c_str())==0) return true;
+        return false; };
+      auto diAwal=[&](const std::string& k){
+        for(auto &p:awal) if(_stricmp(p.first.c_str(),k.c_str())==0) return true;
+        return false; };
+      for(auto &p:lambang_disk_gabung()){
+        if(diKotak(p.first)) continue;          // nilai kotak menang
+        if(diAwal(p.first)&&_stricmp(p.first.c_str(),"Billing")!=0){
+          lambHapus.push_back(p.first);
+          continue; }                            // dihapus sengaja
+        lambGab.push_back(p);                    // nama lama dipertahankan
+      }
+      for(auto &p:kotak){
+        bool ada=false;
+        for(auto &q:lambGab) if(_stricmp(q.first.c_str(),p.first.c_str())==0){
+          q.second=p.second; ada=true; break; }
+        if(!ada) lambGab.push_back(p);
+      }
+      bool adaBilling=false;
+      for(auto &p:lambGab) if(_stricmp(p.first.c_str(),"Billing")==0) adaBilling=true;
+      if(!adaBilling) lambGab.insert(lambGab.begin(),{"Billing","\xF0\x9F\x95\x90"});
+      t+=lambang_lines(lambGab);
+      d->origLambang=lambang_lines(lambGab); }
+    cfg_write_any("tagihan.txt",t,true);
+    cfg_write_any("tagihan.txt",t,false); // v34 salinan Data\ disamakan
+    { // v34 verifikasi persisten: baca ulang salinan exe, semua
+      // nama gabungan wajib ada; kalau tidak, laporkan gagal
+      // simpan (dialog tetap terbuka) bukan hilang diam-diam.
+      std::vector<std::pair<std::string,std::string>> cek;
+      lambang_parse_into(cfg_read_exe("tagihan.txt"),cek);
+      for(auto &p:lambGab){
+        bool ada=false;
+        for(auto &q:cek) if(_stricmp(q.first.c_str(),p.first.c_str())==0) ada=true;
+        if(!ada&&g_saveFail.find("tagihan.txt")==std::string::npos){
+          if(!g_saveFail.empty()) g_saveFail+=", ";
+          g_saveFail+="tagihan.txt"; } } }
+#if GM_IS_SERVER
+    { // v26: daftar barang/lambang cukup di tab Tagihan. Nama di
+      // daftar lambang (sebelum =) yang belum ada digabung ke
+      // barang.txt supaya langsung muncul di dropdown barang form
+      // Tagihan; isi barang.txt lama TIDAK dihapus/ditimpa hilang
+      // (gabung saja, dedup case-insensitive, maks 40 huruf sama
+      // aturan lama). Kosongkan daftar lambang tidak mengosongkan
+      // barang.txt.
+      // v35: nama yang dihapus sengaja dari daftar lambang juga
+      // dibuang dari barang.txt. Dulu barang.txt lama digabung
+      // utuh tanpa kecuali, jadi Jus yang sudah dihapus di
+      // server tetap terkirim ke client (BARANG_LIST) dan
+      // Muat Ulang client tidak pernah menghilangkannya.
+      std::string lama=cfg_read_any("barang.txt"), bersih;
+      auto dihapus=[&](const std::string& k){
+        for(auto &h:lambHapus) if(_stricmp(h.c_str(),k.c_str())==0) return true;
+        return false; };
+      std::vector<std::string> ada;
+      auto tambah=[&](std::string ln){
+        size_t tab=ln.find('\t'); if(tab!=std::string::npos) ln=ln.substr(0,tab);
+        trim_str(ln); if(ln.size()>40) ln=ln.substr(0,40);
+        if(ln.empty()||dihapus(ln)) return; // v35 hapus sengaja
+        for(auto &x:ada) if(_stricmp(x.c_str(),ln.c_str())==0) return;
+        ada.push_back(ln); bersih+=ln+"\n"; };
+      tambah("Billing"); // v34 Billing selalu ada di barang.txt
+      size_t a=0; while(a<=lama.size()){ size_t e=lama.find('\n',a);
+        tambah(lama.substr(a,e==std::string::npos?std::string::npos:e-a));
+        if(e==std::string::npos)break; a=e+1; }
+      // v34: nama dari gabungan lambang lama+baru (bukan kotak saja)
+      for(auto &p:lambGab) tambah(p.first);
+      cfg_write_any("barang.txt",bersih);
+      { // v33 (Plus): salinan lama sebelah exe disamakan juga,
+        // biar tidak ada barang.txt basi yang menang kalau
+        // salinan Data\\ hilang/berpindah.
+        FILE* bf=fopen((std::string(g_exeDir)+"\\barang.txt").c_str(),"wb");
+        if(bf){ for(char c:bersih){ if(c=='\n')fputs("\r\n",bf); else if(c!='\r')fputc(c,bf); } fclose(bf); } }
+      barang_load(); }
+#endif
+    std::string up=dlg_text(d->hUtangPath); trim_str(up); cfg_write_any("utang-path.txt",up+"\n",true);
+  }
+#if GM_IS_SERVER
+  { // v20: folder covers pilihan (sama dengan bawaan = kosong, ikut database)
+    std::string cv=dlg_text(d->hCovers); trim_str(cv);
+    while(!cv.empty() && cv.back()=='\\') cv.pop_back();
+    std::string def=std::string(g_dbDir[0]?g_dbDir:g_exeDir)+"\\covers";
+    cfg_write_any("covers-path.txt", _stricmp(cv.c_str(),def.c_str())==0 ? std::string("\n") : cv+"\n"); // v23 Data\\ sama lokasi baca
+    if(!cv.empty()&&_stricmp(cv.c_str(),def.c_str())!=0&&
+       !(cv.size()>2&&cv[1]==':')&&cv.rfind("\\\\",0)!=0)
+      MessageBoxA(d->hwnd,"Folder covers harus path lengkap (mis. F:\\covers).","Pengaturan",MB_OK|MB_ICONWARNING);
+    if(!CreateDirectoryA(covers_dir().c_str(), NULL)&&GetLastError()!=ERROR_ALREADY_EXISTS)
+      MessageBoxA(d->hwnd,"Folder covers tidak bisa dibuat/dipakai, poster bisa kosong.","Pengaturan",MB_OK|MB_ICONWARNING);
+    free_bitmaps(); load_covers(); invalidate_full(g_hwnd);
+  }
+#endif
+  load_sidebar(); prot_load_keywords();
+  if(wasLocked) cfg_lock_apply(true,false);
+}
+// v23: Batal/ESC/X satu jalur: pulihkan snapshot saat dialog dibuka
+// + file terakhir tersimpan, termasuk skin/latar/judul/chat/harga,
+// dan file latar/QRIS hasil browse dikembalikan dari backup.
+static void set_cancel(SetDlg* d){
+  if(!d) return;
+  if (ChatGabungGetOn() != (d->chatOnPrev ? 1 : 0))
+      ChatGabungSetOn(d->chatOnPrev ? 1 : 0);
+  load_tampilan();
+  load_skin();
+  // snapshot menang atas file (file bisa belum ada / kunci belum ada)
+  g_zoom=d->snapZoom; g_baseW=d->snapW; g_baseH=d->snapH; g_skin=d->snapSkin;
+  g_canClose=d->snapCanClose; g_closeAfterPlay=d->snapCloseAfter;
+  g_minimizeAfterPlay=d->snapMinimize; g_tickerOn=d->snapTicker;
+  SIDEBAR_W=d->snapPanelW; g_panelQr=d->snapPanelQr;
+  g_panelQris=d->snapPanelQris; g_panelHarga=d->snapPanelHarga;
+  g_panelUmum=d->snapPanelUmum; g_panelBuka=d->snapPanelBuka;
+  g_maksimal=d->snapMaksimal; g_oneGame=d->snapOneGame;
+  g_protActive=d->snapProt; g_driveLetter=d->snapDrive;
+  g_bgColor=d->snapBgColor; g_bgCustom=d->snapBgCustom;
+  g_bgImage=d->snapBgImage; g_bgW=d->snapBgW; g_bgH=d->snapBgH;
+  strncpy(g_bgImageFile,d->snapBgFile.c_str(),sizeof(g_bgImageFile)-1);
+  g_bgImageFile[sizeof(g_bgImageFile)-1]=0;
+  g_judul=d->snapJudul.empty()?"GameMenu+":d->snapJudul;
+  update_display_title(); SetWindowTextA(g_hwnd,g_displayTitle.c_str());
+  g_serverHost=d->snapServer; g_serverPort=d->snapPort;
+  g_dbPathCfg=d->snapDbPath;
+  g_hargaText=d->snapHarga; g_umumText=d->snapUmum; g_tickerText=d->snapTickerText; g_tickerOff=0; // v32
+  // pulihkan file browse yang sudah tertimpa
+  auto pulih=[&](const std::string& path,const std::string& data,bool ada,bool sudah){
+    if(!sudah||path.empty()) return;
+    bool wl=cfg_is_locked(); if(wl) cfg_lock_apply(false);
+    if(ada){ FILE* f=fopen(path.c_str(),"wb");
+      if(f){ fwrite(data.data(),1,data.size(),f); fclose(f); } }
+    else remove(path.c_str());
+    if(wl) cfg_lock_apply(true,false);
+  };
+  pulih(d->bakBgPath,d->bakBgData,d->bakBgAda,d->bakBgSudah);
+  pulih(d->bakQrisPath,d->bakQrisData,d->bakQrisAda,d->bakQrisSudah);
+  db_reopen();
+  prot_load_config();
+  prot_load_keywords();
+  load_bg_image();
+  load_sidebar();
+  apply_close_lock();
+  SendMessageA(hZoom, TBM_SETPOS, TRUE, g_zoom);
+  SendMessageA(hSkin, CB_SETCURSEL, g_skin, 0);
+  apply_tile_size();
+  invalidate_full(g_hwnd);
+  d->done = true;
+}
 static LRESULT CALLBACK SetDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     SetDlg* d = g_sdlg;
     switch (msg) {
@@ -5429,11 +7291,15 @@ static LRESULT CALLBACK SetDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         // gambar kalau ada, kalau tidak warna. Hanya digambar di tab 0.
         PAINTSTRUCT ps;
         HDC hdc = BeginPaint(hwnd, &ps);
-        RECT r = {12, 216, 72, 240};
-        if (d && d->curTab == 0) {
+        // v21: kotak preview ikut skala DPI + scroll dialog.
+        int pvY = d ? d->prevY - d->scrollY : 216;
+        RECT r = {d ? d->prevX : 12, pvY,
+                  (d ? d->prevX + d->prevW : 72), pvY + (d ? d->prevH : 24)};
+        if (d && d->curTab == 0 && pvY >= d->viewTop - 2 &&
+            pvY + d->prevH <= d->viewBot + 2) {
             if (d->bgThumb) {
                 Graphics g(hdc);
-                g.DrawImage(d->bgThumb, Rect(12, 216, 60, 24));
+                g.DrawImage(d->bgThumb, Rect(r.left, r.top, r.right - r.left, r.bottom - r.top));
             } else {
                 HBRUSH br = CreateSolidBrush(d->bgColor);
                 FillRect(hdc, &r, br);
@@ -5443,6 +7309,40 @@ static LRESULT CALLBACK SetDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         }
         EndPaint(hwnd, &ps);
         return 0;
+    }
+    case WM_MOUSEWHEEL: {
+        // v21: wheel di dialog Pengaturan menggeser isi tab aktif
+        // (kalau isi lebih tinggi dari area dialog).
+        if (d && d->baseReady) {
+            int delta = (short)HIWORD(wParam);
+            
+            d->wheelAcc += delta;
+            int steps = d->wheelAcc / 120;
+            d->wheelAcc -= steps * 120;
+            if (steps) {
+                d->scrollY -= steps * 40;
+                setdlg_apply_scroll(d);
+            }
+        }
+        break;
+    }
+    case WM_VSCROLL: {
+        if (d && d->baseReady) {
+            int page = d->viewBot - d->viewTop;
+            switch (LOWORD(wParam)) {
+            case SB_LINEUP:   d->scrollY -= 40; break;
+            case SB_LINEDOWN: d->scrollY += 40; break;
+            case SB_PAGEUP:   d->scrollY -= page; break;
+            case SB_PAGEDOWN: d->scrollY += page; break;
+            case SB_THUMBTRACK: {
+                SCROLLINFO si; si.cbSize = sizeof(si); si.fMask = SIF_TRACKPOS;
+                GetScrollInfo(hwnd, SB_VERT, &si);
+                d->scrollY = si.nTrackPos; break;
+            }
+            }
+            setdlg_apply_scroll(d);
+        }
+        break;
     }
     case WM_HSCROLL: {
         if (d && (HWND)lParam == d->hZoom) {
@@ -5456,6 +7356,77 @@ static LRESULT CALLBACK SetDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
     case WM_COMMAND: {
         int id = LOWORD(wParam);
         if (!d) break;
+        // v22: catat kotak emoji yang sedang fokus; kotak ikon
+        // satu-baris diseleksi semua biar emoji pilihan mengganti lama.
+        if (HIWORD(wParam) == EN_SETFOCUS &&
+            (id == ST_TAG_LAMBANG || id == ST_TAG_EMOJI_ORANG ||
+             id == ST_TAG_EMOJI_TGL || id == ST_TAG_EMOJI_PC ||
+             id == ST_TAG_EMOJI_LAIN)) {
+            d->hTagFocus = (HWND)lParam;
+            g_emojiTarget = (HWND)lParam; // v23 sinkron subclass
+            if (id != ST_TAG_LAMBANG)
+                SendMessageW((HWND)lParam, EM_SETSEL, 0, -1);
+            break;
+        }
+        // v23: klik tombol pemilih emoji (jalur keyboard/cadangan;
+        // klik mouse ditangani subclass tombol tanpa rebut fokus).
+        if (HIWORD(wParam) == EN_SETFOCUS && (id == ST_TOKEN || id == ST_CHATID)) {
+            SendMessageA((HWND)lParam, EM_SETSEL, 0, -1); // bintang terseleksi, ketik = ganti
+            break;
+        }
+        if (id == ST_CHATON && HIWORD(wParam) == BN_CLICKED) {
+            bool on = dlg_check(d->hChatOn);
+            bool wl = cfg_is_locked(); if (wl) cfg_lock_apply(false);
+            ChatGabungSetOn(on ? 1 : 0);
+            if (wl) cfg_lock_apply(true,false);
+            d->chatOnPrev = on; // berlaku langsung, Batal tidak mengembalikan
+            break;
+        }
+        // v24: tombol Pilih di sebelah tiap kotak ikon membuka popup
+        // dengan target eksplisit kotak itu (SetWindowText langsung).
+        if (id >= ST_TAG_EMOJI_PICK_ORANG && id <= ST_TAG_EMOJI_PICK_LAIN &&
+            HIWORD(wParam) == BN_CLICKED) {
+            HWND tgt[4] = {d->hTagEmojiOrang, d->hTagEmojiTgl,
+                           d->hTagEmojiPc, d->hTagEmojiLain};
+            const wchar_t* ttl[4] = {L"Pilih Ikon orang", L"Pilih Ikon kalender",
+                                     L"Pilih Ikon komputer", L"Pilih Ikon barang lain"};
+            int k = id - ST_TAG_EMOJI_PICK_ORANG;
+            emoji_pick_popup(d, tgt[k], (HWND)lParam, ttl[k]);
+            break;
+        }
+        if (id == ST_TAG_LAMBANG_PICK && HIWORD(wParam) == BN_CLICKED) {
+            // v25 popup emoji scroll yang sama, mode sisip di
+            // kursor daftar lambang (grid 111 tombol di tab dihapus)
+            emoji_pick_popup(d, d->hTagLambang, (HWND)lParam,
+                             L"Pilih emoji lambang", true);
+            break;
+        }
+        if (id >= ST_IMPEXP0 && id < ST_IMPEXP0 + 12 && HIWORD(wParam) == BN_CLICKED) {
+            // v26 impor/ekspor txt semua kotak daftar (audit Ade
+            // 01:26): kata blokir, daftar/kecuali 1-game,
+            // kategori, mapping nama PC, lambang barang. Akun tidak
+            // (isi password), HARGA/PENGUMUMAN teks bebas tidak.
+            // v30 kata blokir satu daftar (utama+tambahan digabung).
+            struct IeDef{ HWND box; bool wide; int keyMode; const char* nama; const char* fileAwal; };
+            IeDef defs[6] = {
+                {d->hKata,       false, 0, "kata blokir",          "kata-blokir.txt"},
+                {d->hDaftarGame, false, 0, "daftar game 1-game",   "daftar-game.txt"},
+                {d->hKecuali,    false, 0, "pengecualian 1-game",  "kecuali-1game.txt"},
+                {d->hKategori,   false, 0, "kategori game",        "kategori.txt"},
+                {d->hPcNama,     false, 1, "mapping nama PC",      "pc-nama.txt"},
+                {d->hTagLambang, true,  1, "lambang barang",       "lambang-barang.txt"},
+            };
+            int k = (id - ST_IMPEXP0) / 2;
+            if ((id - ST_IMPEXP0) % 2 == 0)
+                ie_import(hwnd, defs[k].box, defs[k].wide, defs[k].keyMode, defs[k].nama);
+            else
+                ie_export(hwnd, defs[k].box, defs[k].wide, defs[k].nama, defs[k].fileAwal);
+            break;
+        }
+        if (id >= ST_EMOJI_PICK0 && id < ST_EMOJI_PICK0 + EMOJI_PICK_N) {
+            emoji_insert_pick(id - ST_EMOJI_PICK0);
+            break;
+        }
         if (id == ST_BG) {
             // buka pemilih warna Windows (warna menang, gambar dihapus)
             static COLORREF customColors[16] = {0};
@@ -5470,13 +7441,13 @@ static LRESULT CALLBACK SetDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                 d->bgCustom = true;
                 d->bgImage = false;
                 d->bgImageFile[0] = 0;
+                if (d->hBgImgPath) SetWindowTextA(d->hBgImgPath, "");
                 if (d->bgThumb) { delete d->bgThumb; d->bgThumb = nullptr; }
                 EnableWindow(d->hBgWLab, FALSE);
                 EnableWindow(d->hBgW, FALSE);
                 EnableWindow(d->hBgHLab, FALSE);
                 EnableWindow(d->hBgH, FALSE);
-                RECT r = {12, 216, 72, 240};
-                InvalidateRect(hwnd, &r, FALSE);
+                InvalidateRect(hwnd, NULL, FALSE); // v21 preview ikut skala/scroll
             }
         } else if (id == ST_BGIMG) {
             // pilih gambar background (gambar menang atas warna)
@@ -5488,7 +7459,7 @@ static LRESULT CALLBACK SetDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             ofn.lpstrFile = file;
             ofn.nMaxFile = sizeof(file);
             ofn.lpstrInitialDir = g_exeDir;
-            ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
+            ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
             if (GetOpenFileNameA(&ofn)) {
                 const char* dot = strrchr(file, '.');
                 char ext[16] = "";
@@ -5501,36 +7472,49 @@ static LRESULT CALLBACK SetDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                 snprintf(dstName, sizeof(dstName), "background%s", ext);
                 char dstPath[MAX_PATH];
                 snprintf(dstPath, sizeof(dstPath), "%s\\%s", g_exeDir, dstName);
-                if (!CopyFileA(file, dstPath, FALSE)) {
+                // v23 backup buat Batal; file sama = sukses; validasi gambar
+                if (!d->bakBgSudah) { d->bakBgPath=dstPath; d->bakBgSudah=true;
+                    FILE* bf=fopen(dstPath,"rb"); d->bakBgAda=bf!=nullptr;
+                    if(bf){ char bb[8192]; size_t nn; while((nn=fread(bb,1,sizeof(bb),bf))>0) d->bakBgData.append(bb,nn); fclose(bf); } }
+                bool sameFile = _stricmp(file, dstPath) == 0;
+                if (!sameFile && !CopyFileA(file, dstPath, FALSE)) {
                     MessageBoxA(hwnd, "Gagal menyalin gambar.", "Pengaturan", MB_OK | MB_ICONWARNING);
+                } else if (!load_thumb(dstName)) {
+                    MessageBoxA(hwnd, "File itu bukan gambar yang bisa dibaca.", "Pengaturan", MB_OK | MB_ICONWARNING);
                 } else {
                     strncpy(d->bgImageFile, dstName, sizeof(d->bgImageFile) - 1);
                     d->bgImageFile[sizeof(d->bgImageFile) - 1] = 0;
                     d->bgImage = true;
                     d->bgCustom = false;
+                    if (d->hBgImgPath) SetWindowTextA(d->hBgImgPath, d->bgImageFile);
                     if (d->bgThumb) { delete d->bgThumb; d->bgThumb = nullptr; }
                     d->bgThumb = load_thumb(d->bgImageFile);
                     EnableWindow(d->hBgWLab, TRUE);
                     EnableWindow(d->hBgW, TRUE);
                     EnableWindow(d->hBgHLab, TRUE);
                     EnableWindow(d->hBgH, TRUE);
-                    RECT r = {12, 216, 72, 240};
-                    InvalidateRect(hwnd, &r, FALSE);
+                    InvalidateRect(hwnd, NULL, FALSE); // v23 preview ikut DPI/scroll
                 }
             }
         } else if (id == ST_BGDEF) {
             d->bgCustom = false;
             d->bgImage = false;
             d->bgImageFile[0] = 0;
+            if (d->hBgImgPath) SetWindowTextA(d->hBgImgPath, "");
             if (d->bgThumb) { delete d->bgThumb; d->bgThumb = nullptr; }
             EnableWindow(d->hBgWLab, FALSE);
             EnableWindow(d->hBgW, FALSE);
             EnableWindow(d->hBgHLab, FALSE);
             EnableWindow(d->hBgH, FALSE);
-            RECT r = {12, 216, 72, 240};
-            InvalidateRect(hwnd, &r, FALSE);
+            InvalidateRect(hwnd, NULL, FALSE); // v23 preview ikut DPI/scroll
         } else if (id == ST_PROTSET) {
             prot_settings_dialog(hwnd);
+            // v23 segarkan kotak tab Proteksi biar Simpan Pengaturan
+            // tidak menimpa perubahan dialog Proteksi dengan nilai basi
+            SendMessageA(d->hProt,BM_SETCHECK,g_protActive?BST_CHECKED:BST_UNCHECKED,0);
+            SetWindowTextA(d->hKata,to_crlf(kata_blokir_gabung()).c_str()); // v27 CRLF, v30 gabungan
+            SetWindowTextA(d->hRedirect,g_protRedirect);
+            SendMessageA(d->hKill,BM_SETCHECK,g_protKill?BST_CHECKED:BST_UNCHECKED,0);
         } else if (id == ST_DBSET) {
 #if GM_IS_CLIENT
             // v30 client: tombol ini di-disable di dialog; kalau sampai
@@ -5557,48 +7541,225 @@ static LRESULT CALLBACK SetDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             GetWindowTextA(d->hPw1, p1, sizeof(p1));
             GetWindowTextA(d->hPw2, p2, sizeof(p2));
             if (p1[0] == 0 && p2[0] == 0) {
-                pw_set("");
-                SetWindowTextA(d->hPwStatus, "Password: belum diatur");
+                if (pw_has() && MessageBoxA(hwnd,
+                    "Hapus password Pengaturan? Dialog Pengaturan jadi bisa dibuka tanpa password.",
+                    "Hapus Password", MB_YESNO | MB_ICONQUESTION) == IDYES) {
+                    bool wl=cfg_is_locked(); if(wl)cfg_lock_apply(false);
+                    bool okpw=pw_set(""); if(wl)cfg_lock_apply(true,false);
+                    if(!okpw) MessageBoxA(hwnd,"Gagal menghapus password.","Pengaturan",MB_OK|MB_ICONWARNING);
+                }
+                SetWindowTextA(d->hPwStatus, pw_has() ? "Password: sudah diatur" : "Password: belum diatur");
             } else if (strcmp(p1, p2) == 0) {
-                pw_set(p1);
-                SetWindowTextA(d->hPwStatus, "Password: sudah diatur");
+                bool wl=cfg_is_locked(); if(wl)cfg_lock_apply(false);
+                bool okpw=pw_set(p1); if(wl)cfg_lock_apply(true,false);
+                if(!okpw) MessageBoxA(hwnd,"Gagal menyimpan password.","Pengaturan",MB_OK|MB_ICONWARNING);
+                SetWindowTextA(d->hPwStatus, pw_has() ? "Password: sudah diatur" : "Password: belum diatur");
             } else {
                 MessageBoxA(hwnd, "Password baru tidak sama dengan ulangannya.",
                     "Pengaturan", MB_OK | MB_ICONWARNING);
             }
             SetWindowTextA(d->hPw1, "");
             SetWindowTextA(d->hPw2, "");
+        } else if (id == ST_QRISFILE) {
+            char file[MAX_PATH]=""; OPENFILENAMEA ofn={0}; ofn.lStructSize=sizeof(ofn); ofn.hwndOwner=hwnd;
+            ofn.lpstrFilter="Gambar QRIS (*.png;*.jpg)\0*.png;*.jpg;*.jpeg\0\0"; ofn.lpstrFile=file; ofn.nMaxFile=sizeof(file); ofn.Flags=OFN_FILEMUSTEXIST|OFN_NOCHANGEDIR;
+            if(GetOpenFileNameA(&ofn)){ const char* dot=strrchr(file,'.');
+              std::string dst=data_path_write(dot&&_stricmp(dot,".png")==0?"qris.png":"qris.jpg");
+              // v23 backup buat Batal + unlock + cek hasil + ekstensi lama dibuang
+              if(!d->bakQrisSudah){ d->bakQrisPath=dst; d->bakQrisSudah=true;
+                FILE* bf=fopen(dst.c_str(),"rb"); d->bakQrisAda=bf!=nullptr;
+                if(bf){ char bb[8192]; size_t nn; while((nn=fread(bb,1,sizeof(bb),bf))>0) d->bakQrisData.append(bb,nn); fclose(bf); } }
+              bool wl=cfg_is_locked(); if(wl)cfg_lock_apply(false);
+              bool okc=_stricmp(file,dst.c_str())==0 || CopyFileA(file,dst.c_str(),FALSE);
+              if(okc){ const char* lain[3]={"qris.png","qris.jpg","qris.jpeg"};
+                for(int i=0;i<3;i++){ std::string lp=data_path_write(lain[i]);
+                  if(_stricmp(lp.c_str(),dst.c_str())!=0) remove(lp.c_str()); } }
+              if(wl)cfg_lock_apply(true,false);
+              if(!okc) MessageBoxA(hwnd,"Gagal menyalin gambar QRIS.","Pengaturan",MB_OK|MB_ICONWARNING);
+              else { if(d->hQrisPath) SetWindowTextA(d->hQrisPath,dst.c_str()); load_sidebar(); } }
+        } else if (id == ST_COVERS_OPEN) {
+            std::string cp=dlg_text(d->hCovers); ShellExecuteA(hwnd,"open",cp.c_str(),NULL,NULL,SW_SHOW);
+        } else if (id == ST_COVERS_BROWSE) {
+            // v20: Cari folder covers di ujung kotak, hasil masuk kotak
+            char disp[MAX_PATH] = "";
+            BROWSEINFOA bi = {0};
+            bi.hwndOwner = hwnd;
+            bi.pszDisplayName = disp;
+            bi.lpszTitle = "Pilih folder covers (poster game)";
+            bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+            LPITEMIDLIST pidl = SHBrowseForFolderA(&bi);
+            if (pidl) {
+                char folder[MAX_PATH];
+                if (SHGetPathFromIDListA(pidl, folder) && folder[0])
+                    SetWindowTextA(d->hCovers, folder);
+                CoTaskMemFree(pidl);
+            }
+        } else if (id == ST_UTANG_BROWSE) {
+            // v20: Cari file Tagihan di ujung kotak, hasil masuk kotak.
+            // File boleh belum ada (baru dibuat pas ada utang pertama),
+            // jadi tanpa OFN_FILEMUSTEXIST.
+            wchar_t file[MAX_PATH] = L"";
+            std::string cur = dlg_text_utf8(d->hUtangPath); trim_str(cur);
+            std::wstring wcur = utf8_to_w(cur);
+            if (!wcur.empty() && wcur.size() < MAX_PATH) wcscpy(file, wcur.c_str());
+            std::wstring initDir = utf8_to_w(g_exeDir);
+            size_t sl = cur.find_last_of("\\/");
+            if (sl != std::string::npos && cur.size() > 2 && cur[1] == ':')
+                initDir = utf8_to_w(cur.substr(0, sl));
+            OPENFILENAMEW ofn = {0};
+            ofn.lStructSize = sizeof(ofn);
+            ofn.hwndOwner = hwnd;
+            ofn.lpstrFilter = L"File Tagihan (*.txt)\0*.txt\0Semua file (*.*)\0*.*\0\0";
+            ofn.lpstrFile = file;
+            ofn.nMaxFile = MAX_PATH;
+            ofn.lpstrInitialDir = initDir.c_str();
+            ofn.lpstrTitle = L"Pilih file Tagihan";
+            ofn.Flags = OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
+            if (GetOpenFileNameW(&ofn) && file[0])
+                SetWindowTextW(d->hUtangPath, file);
+        } else if (id == ST_KAT_TAMBAH || id == ST_KAT_HAPUS) {
+#if GM_IS_SERVER
+            // v18: tambah/hapus pilihan kategori baku (kategori.txt).
+            // Langsung tersimpan, tidak nunggu tombol Simpan dialog.
+            std::string nama = dlg_text(d->hKatPilih); trim_str(nama);
+            bool ok = false; std::string pesan;
+            if (nama.empty()) {
+                pesan = id == ST_KAT_TAMBAH
+                    ? "Ketik nama pilihan baru dulu di kotak pilihan, lalu klik Tambah Pilihan."
+                    : "Pilih dulu pilihan yang mau dihapus dari daftar.";
+            } else if (kategori_sama(nama, "All Game") ||
+                       kategori_sama(nama, "Online Game") ||
+                       kategori_sama(nama, "Offline Game")) {
+                pesan = nama + " itu kategori bawaan program, tidak bisa ditambah/dihapus dari pilihan.";
+            } else {
+                auto pilihan = kategori_pilihan_load(true);
+                int at = -1;
+                for (int i = 0; i < (int)pilihan.size(); i++)
+                    if (kategori_sama(pilihan[i], nama)) { at = i; break; }
+                if (id == ST_KAT_TAMBAH && at >= 0) {
+                    pesan = "Pilihan \"" + pilihan[at] + "\" sudah ada.";
+                    SendMessageA(d->hKatPilih, CB_SETCURSEL, at, 0);
+                } else if (id == ST_KAT_HAPUS && at < 0) {
+                    pesan = "\"" + nama + "\" tidak ada di daftar pilihan. Kategori game tidak diubah.";
+                } else if (id == ST_KAT_HAPUS &&
+                    MessageBoxA(hwnd, ("Hapus pilihan \"" + pilihan[at] +
+                        "\"?\nGame yang memakai kategori ini tidak dihapus dan tidak diubah.").c_str(),
+                        "Hapus Pilihan Kategori", MB_YESNO | MB_ICONQUESTION) != IDYES) {
+                    // batal: tidak ada yang berubah
+                } else {
+                    std::string tersimpan = nama;
+                    if (id == ST_KAT_TAMBAH) pilihan.push_back(nama);
+                    else { tersimpan = pilihan[at]; pilihan.erase(pilihan.begin() + at); }
+                    bool wl = cfg_is_locked(); if (wl) cfg_lock_apply(false);
+                    ok = kategori_pilihan_save(pilihan);
+                    if (wl) cfg_lock_apply(true,false);
+                    if (!ok) {
+                        pesan = "Gagal menyimpan kategori.txt.";
+                    } else {
+                        // segarkan combobox pilihan
+                        SendMessageA(d->hKatPilih, CB_RESETCONTENT, 0, 0);
+                        for (auto& c : pilihan)
+                            SendMessageA(d->hKatPilih, CB_ADDSTRING, 0, (LPARAM)c.c_str());
+                        if (id == ST_KAT_TAMBAH) {
+                            SendMessageA(d->hKatPilih, CB_SETCURSEL,
+                                (int)pilihan.size() - 1, 0);
+                            // ikut tampil di daftar kategori kiri (dan
+                            // origKategori, biar urutan rename Simpan
+                            // tetap sejajar)
+                            std::string kiri = dlg_text(d->hKategori);
+                            bool ada = false; size_t a = 0;
+                            while (a <= kiri.size()) {
+                                size_t e = kiri.find('\n', a);
+                                std::string ln = kiri.substr(a, e == std::string::npos ? std::string::npos : e - a);
+                                trim_str(ln);
+                                if (kategori_sama(ln, nama)) ada = true;
+                                if (e == std::string::npos) break;
+                                a = e + 1;
+                            }
+                            if (!ada) {
+                                if (!kiri.empty() && kiri.back() != '\n') kiri += "\n";
+                                kiri += nama + "\n";
+                                SetWindowTextA(d->hKategori, to_crlf(kiri).c_str()); // v27 CRLF
+                                if (!d->origKategori.empty() && d->origKategori.back() != '\n')
+                                    d->origKategori += "\n";
+                                d->origKategori += nama + "\n";
+                            }
+                            pesan = "Pilihan \"" + nama + "\" ditambah.";
+                        } else {
+                            SetWindowTextA(d->hKatPilih, "");
+                            // baris di daftar kiri ikut hilang hanya
+                            // kalau tidak ada game yang memakai kategori
+                            // itu; kalau masih dipakai, barisnya tetap
+                            // (buat ganti nama) dan game tidak disentuh
+                            bool dipakai = false;
+                            for (auto& g : g_games)
+                                if (kategori_sama(g.cat, tersimpan)) { dipakai = true; break; }
+                            if (!dipakai) {
+                                auto buang = [&](std::string t) {
+                                    std::string r; size_t a = 0;
+                                    while (a <= t.size()) {
+                                        size_t e = t.find('\n', a);
+                                        std::string ln = t.substr(a, e == std::string::npos ? std::string::npos : e - a);
+                                        std::string tr = ln; trim_str(tr);
+                                        if (!tr.empty() && !kategori_sama(tr, tersimpan)) r += tr + "\n";
+                                        if (e == std::string::npos) break;
+                                        a = e + 1;
+                                    }
+                                    return r;
+                                };
+                                SetWindowTextA(d->hKategori, to_crlf(buang(dlg_text(d->hKategori))).c_str()); // v27 CRLF
+                                d->origKategori = buang(d->origKategori);
+                            }
+                            pesan = "Pilihan \"" + tersimpan + "\" dihapus. Game tidak dihapus/diubah.";
+                        }
+                        fill_categories();
+                    }
+                }
+            }
+            if (!pesan.empty())
+                MessageBoxA(hwnd, pesan.c_str(), "Pilihan Kategori",
+                    MB_OK | (ok ? MB_ICONINFORMATION : MB_ICONWARNING));
+#endif
+        } else if (id == ST_LOCKFILES || id == ST_UNLOCKFILES) {
+            if(!pw_has()){ MessageBoxA(hwnd,"Atur password Pengaturan dulu sebelum kunci file.","Pengaturan",MB_OK|MB_ICONWARNING); }
+            else if(pw_prompt(hwnd)){ cfg_lock_apply(id==ST_LOCKFILES);
+              SetWindowTextA(d->hLockStatus,cfg_is_locked()?"File config: TERKUNCI":"File config: terbuka (bisa diedit dari folder)"); }
         } else if (id == ST_APPLY) {
+            if (!set_validate(d)) break;
             // Terapkan: langsung keliatan di menu utama, dialog tetap kebuka,
             // belum disimpan ke file (Simpan yang menyimpan)
-            set_apply(d);
+            { bool wl=cfg_is_locked(); if(wl)cfg_lock_apply(false);
+              set_apply(d);
+              if(wl)cfg_lock_apply(true,false); }
+            { char gi[128]; snprintf(gi,sizeof(gi),"Daftar game: %d game",(int)g_games.size());
+              if(d->hGamesInfo) SetWindowTextA(d->hGamesInfo,gi); }
             g_msg = "Diterapkan (belum disimpan).";
             RECT rc; GetClientRect(g_hwnd, &rc);
             RECT sr = {0, rc.bottom - STATUS_H, rc.right, rc.bottom};
             InvalidateRect(g_hwnd, &sr, FALSE);
         } else if (id == ST_SAVE || id == IDOK) {
+            if (!set_validate(d)) break;
+            // v23 audit: unlock membungkus SEMUA simpan (dulu
+            // save_skin/save_tampilan jalan sesudah relock di
+            // set_save_extra, gagal diam-diam saat terkunci)
+            g_saveFail.clear();
+            bool wl = cfg_is_locked(); if (wl) cfg_lock_apply(false);
             set_apply(d);
+            set_save_extra(d);
             save_skin();
             prot_save_active();
             save_tampilan();
+            if (wl) cfg_lock_apply(true,false);
+            if (!g_saveFail.empty()) {
+                MessageBoxA(hwnd, ("Gagal menulis file: "+g_saveFail+
+                    "\nPengaturan belum tersimpan penuh, dialog tetap terbuka.").c_str(),
+                    "Pengaturan", MB_OK | MB_ICONWARNING);
+                break;
+            }
             d->saved = true;
             d->done = true;
         } else if (id == IDCANCEL) {
-            // v2: Batal juga mengembalikan saklar chat ke sebelum dialog
-            if (ChatGabungGetOn() != (d->chatOnPrev ? 1 : 0))
-                ChatGabungSetOn(d->chatOnPrev ? 1 : 0);
-            // Batal: kembalikan ke yang terakhir disimpan di file
-            load_tampilan();
-            db_reopen();
-            prot_load_config();
-            prot_load_keywords();
-            load_bg_image();
-            apply_close_lock();
-            SendMessageA(hZoom, TBM_SETPOS, TRUE, g_zoom);
-            SendMessageA(hSkin, CB_SETCURSEL, g_skin, 0);
-            apply_tile_size();
-            invalidate_full(g_hwnd);
-            d->done = true;
+            set_cancel(d);
         }
         break;
     }
@@ -5607,12 +7768,7 @@ static LRESULT CALLBACK SetDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         LPNMHDR nm = (LPNMHDR)lParam;
         if (d && nm->hwndFrom == d->hTab && nm->code == TCN_SELCHANGE) {
             int t = (int)SendMessageA(d->hTab, TCM_GETCURSEL, 0, 0);
-#if GM_IS_CLIENT
-            // v33.22: tab control client cuma punya 2 item (0=Tampilan,
-            // 1=Umum); petakan ke indeks internal (Umum = 4).
-            if (t == 1) t = 4;
-#endif
-            if (t >= 0 && t < 5) {
+            if (t >= 0 && t < 8) {
                 tab_show(d, t);
                 InvalidateRect(hwnd, NULL, FALSE);
             }
@@ -5620,7 +7776,8 @@ static LRESULT CALLBACK SetDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         break;
     }
     case WM_CLOSE:
-        if (d) d->done = true;
+        // v23: X = Batal penuh (dulu Terapkan tetap hidup di memori)
+        if (d) set_cancel(d);
         return 0;
     default:
         return DefWindowProcA(hwnd, msg, wParam, lParam);
@@ -5640,11 +7797,45 @@ static bool settings_dialog(HWND parent) {
         registered = true;
     }
     RECT pr; GetWindowRect(parent, &pr);
+    // v21: dialog diskala ikut DPI monitor (scaling Windows 125% di
+    // PC Ade: font DEFAULT_GUI_FONT ikut membesar, tapi koordinat
+    // kontrol tetap px fisik karena manifest PerMonitorV2 -> teks
+    // kepotong kotak). Semua kontrol dibuat di koordinat 96dpi lalu
+    // diskala sekaligus di bawah; ukuran dialog dibatasi area kerja
+    // monitor supaya muat 1366x768 (640x520 x1,25 = 800x650).
+    double dpiScale = 1.0;
+    {
+        typedef UINT (WINAPI *GetDpiForWindowFn)(HWND);
+        HMODULE u32 = GetModuleHandleA("user32.dll");
+        GetDpiForWindowFn fn = u32 ? (GetDpiForWindowFn)GetProcAddress(u32, "GetDpiForWindow") : nullptr;
+        UINT dpi = fn ? fn(parent) : 0;
+        if (!dpi) { HDC dc = GetDC(parent); if (dc) { dpi = (UINT)GetDeviceCaps(dc, LOGPIXELSX); ReleaseDC(parent, dc); } }
+        if (dpi >= 72 && dpi <= 480) dpiScale = dpi / 96.0;
+    }
+    RECT work = pr;
+    {
+        HMONITOR mon = MonitorFromWindow(parent, MONITOR_DEFAULTTONEAREST);
+        MONITORINFO mi; mi.cbSize = sizeof(mi);
+        if (mon && GetMonitorInfoA(mon, &mi)) work = mi.rcWork;
+    }
+    // jangan sampai dialog lebih besar dari area kerja: kecilkan skala
+    // (isi tetap bisa di-scroll, lihat setdlg_apply_scroll).
+    if (660 * dpiScale > (work.right - work.left)) dpiScale = (work.right - work.left) / 660.0;
+    if (565 * dpiScale > (work.bottom - work.top)) dpiScale = (work.bottom - work.top) / 565.0;
+    if (dpiScale < 0.6) dpiScale = 0.6;
+    int cw = (int)(640 * dpiScale + 0.5), ch = (int)(520 * dpiScale + 0.5);
     int w, h;
-    dlg_rect(460, 350, &w, &h);   // ukuran dialog: 460x350 (area klien)
-    int x = pr.left + ((pr.right - pr.left) - w) / 2;
-    int y = pr.top + ((pr.bottom - pr.top) - h) / 2;
+    dlg_rect(cw, ch, &w, &h);
+    // v25 dlg_rect tidak menghitung WS_VSCROLL: scrollbar makan
+    // lebar client, kontrol kanan (tombol Pilih x562+63) kepotong
+    // di screenshot Ade. Tambah lebar scrollbar ke jendela.
+    w += GetSystemMetrics(SM_CXVSCROLL);
+    int x = work.left + ((work.right - work.left) - w) / 2;
+    int y = work.top + ((work.bottom - work.top) - h) / 2;
+    if (x < work.left) x = work.left;
+    if (y < work.top) y = work.top;
     SetDlg dlg;
+    dlg.dpiScale = dpiScale; // v24 popup Pilih emoji ikut skala
     dlg.bgColor = g_bgColor;
     dlg.bgCustom = g_bgCustom;
     dlg.bgImage = g_bgImage;
@@ -5655,9 +7846,23 @@ static bool settings_dialog(HWND parent) {
     strncpy(dlg.bgImageFile, g_bgImageFile, sizeof(dlg.bgImageFile) - 1);
     dlg.bgImageFile[sizeof(dlg.bgImageFile) - 1] = 0;
     dlg.bgThumb = load_thumb(dlg.bgImageFile);
+    // v23 snapshot Batal
+    dlg.snapZoom=g_zoom; dlg.snapW=g_baseW; dlg.snapH=g_baseH; dlg.snapSkin=g_skin;
+    dlg.snapCanClose=g_canClose; dlg.snapCloseAfter=g_closeAfterPlay;
+    dlg.snapMinimize=g_minimizeAfterPlay; dlg.snapTicker=g_tickerOn;
+    dlg.snapPanelW=SIDEBAR_W; dlg.snapPanelQr=g_panelQr;
+    dlg.snapPanelQris=g_panelQris; dlg.snapPanelHarga=g_panelHarga;
+    dlg.snapPanelUmum=g_panelUmum; dlg.snapPanelBuka=g_panelBuka;
+    dlg.snapMaksimal=g_maksimal; dlg.snapOneGame=g_oneGame;
+    dlg.snapProt=g_protActive; dlg.snapDrive=g_driveLetter;
+    dlg.snapBgColor=g_bgColor; dlg.snapBgCustom=g_bgCustom;
+    dlg.snapBgImage=g_bgImage; dlg.snapBgW=g_bgW; dlg.snapBgH=g_bgH;
+    dlg.snapJudul=g_judul; dlg.snapBgFile=g_bgImageFile;
+    dlg.snapServer=g_serverHost; dlg.snapPort=g_serverPort;
+    dlg.snapDbPath=g_dbPathCfg; dlg.snapHarga=g_hargaText; dlg.snapUmum=g_umumText; dlg.snapTickerText=g_tickerText; // v32
     g_sdlg = &dlg;
     HWND hwnd = CreateWindowA("GameMenuSetDlg", "Pengaturan",
-        WS_POPUP | WS_CAPTION | WS_SYSMENU,
+        WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VSCROLL | WS_CLIPCHILDREN,
         x, y, w, h, parent, NULL, GetModuleHandleA(NULL), NULL);
     if (!hwnd) { g_sdlg = nullptr; return false; }
     dlg.hwnd = hwnd;
@@ -5667,18 +7872,11 @@ static bool settings_dialog(HWND parent) {
     // Terapkan/Simpan/Batal di bawah tab, selalu kelihatan.
     dlg.hTab = CreateWindowA(WC_TABCONTROL, "",
         WS_VISIBLE | WS_CHILD | TCS_TABS,
-        12, 8, 436, 24, hwnd, (HMENU)ST_TAB, NULL, NULL);
+        12, 8, 616, 24, hwnd, (HMENU)ST_TAB, NULL, NULL);
     SendMessageA(dlg.hTab, WM_SETFONT, (WPARAM)f, TRUE);
     {
-#if GM_IS_CLIENT
-        // v33.22: client hanya melihat tab Tampilan + Umum (Umum isinya
-        // cuma checkbox "Tampilkan teks berjalan").
-        const char* tabNames[2] = {"Tampilan", "Umum"};
-        for (int i = 0; i < 2; i++) {
-#else
-        const char* tabNames[5] = {"Tampilan", "Database", "Proteksi", "Panel Kiri", "Umum"};
-        for (int i = 0; i < 5; i++) {
-#endif
+        const char* tabNames[8] = {"Tampilan", "Panel Kiri", "Umum", "Proteksi", "Database", "Jaringan", "Chat", "Tagihan"};
+        for (int i = 0; i < 8; i++) {
             TCITEMA ti = {0};
             ti.mask = TCIF_TEXT;
             ti.pszText = (LPSTR)tabNames[i];
@@ -5761,7 +7959,7 @@ static bool settings_dialog(HWND parent) {
         WS_VISIBLE | WS_CHILD, 84, 216, 100, 26, hwnd, (HMENU)ST_BG, NULL, NULL);
     SendMessageA(hBg, WM_SETFONT, (WPARAM)f, TRUE);
     tab_reg(&dlg, 0, hBg);
-    HWND hBgImg = CreateWindowA("BUTTON", "Pilih Gambar...",
+    HWND hBgImg = CreateWindowA("BUTTON", "Cari Gambar...", // v20
         WS_VISIBLE | WS_CHILD, 194, 216, 110, 26, hwnd, (HMENU)ST_BGIMG, NULL, NULL);
     SendMessageA(hBgImg, WM_SETFONT, (WPARAM)f, TRUE);
     tab_reg(&dlg, 0, hBgImg);
@@ -5799,27 +7997,25 @@ static bool settings_dialog(HWND parent) {
     EnableWindow(dlg.hBgW, dlg.bgImage);
     EnableWindow(dlg.hBgHLab, dlg.bgImage);
     EnableWindow(dlg.hBgH, dlg.bgImage);
-    // ===== TAB 4: Umum =====
+    // ===== TAB 2: Umum =====
     HWND hLgm = CreateWindowA("STATIC", "GameMenu",
         WS_VISIBLE | WS_CHILD, 12, 40, 200, 18, hwnd, NULL, NULL, NULL);
     SendMessageA(hLgm, WM_SETFONT, (WPARAM)f, TRUE);
-#if !GM_IS_CLIENT
-    tab_reg(&dlg, 4, hLgm);
-#endif
+tab_reg(&dlg, 2, hLgm);
     dlg.hClose = CreateWindowA("BUTTON", "GameMenu bisa ditutup (tombol X)",
         WS_VISIBLE | WS_CHILD | BS_AUTOCHECKBOX, 12, 64, 320, 20, hwnd, (HMENU)ST_CLOSE, NULL, NULL);
     SendMessageA(dlg.hClose, WM_SETFONT, (WPARAM)f, TRUE);
-#if !GM_IS_CLIENT
-    tab_reg(&dlg, 4, dlg.hClose);
+tab_reg(&dlg, 2, dlg.hClose);
+    SendMessageA(dlg.hClose, BM_SETCHECK, can_close_effective() ? BST_CHECKED : BST_UNCHECKED, 0);
+#if GM_IS_CLIENT
+    if (g_canCloseFromServer)
+        SetWindowTextA(dlg.hClose, "GameMenu bisa ditutup (tombol X) (diatur dari server)");
 #endif
-    SendMessageA(dlg.hClose, BM_SETCHECK, g_canClose ? BST_CHECKED : BST_UNCHECKED, 0);
     // v31: tutup menu sesudah game dibuka (client saja; server di-disable)
     dlg.hCloseAfter = CreateWindowA("BUTTON", "Tutup GameMenu sesudah game dibuka",
-        WS_VISIBLE | WS_CHILD | BS_AUTOCHECKBOX, 12, 92, 436, 20, hwnd, (HMENU)ST_CLOSEAFTER, NULL, NULL);
+        WS_VISIBLE | WS_CHILD | BS_AUTOCHECKBOX, 12, 92, 600, 20, hwnd, (HMENU)ST_CLOSEAFTER, NULL, NULL);
     SendMessageA(dlg.hCloseAfter, WM_SETFONT, (WPARAM)f, TRUE);
-#if !GM_IS_CLIENT
-    tab_reg(&dlg, 4, dlg.hCloseAfter);
-#endif
+tab_reg(&dlg, 2, dlg.hCloseAfter);
     SendMessageA(dlg.hCloseAfter, BM_SETCHECK, g_closeAfterPlay ? BST_CHECKED : BST_UNCHECKED, 0);
 #if GM_IS_SERVER
     // v33.1 GLOBAL: checkbox ini pengatur buat SEMUA client (nilai dikirim
@@ -5830,7 +8026,7 @@ static bool settings_dialog(HWND parent) {
     // v32: kalau terhubung ke server dan server mengirim CLOSEAFTER, tampilkan
     // nilai server dan kunci kontrol (diatur dari server); kalau tidak,
     // tampilkan nilai lokal dan bisa diubah seperti v31.
-    if (g_remote && g_closeAfterFromServer) {
+    if (g_closeAfterFromServer) { // v23 cache server juga kunci
         SendMessageA(dlg.hCloseAfter, BM_SETCHECK, g_closeAfterServer ? BST_CHECKED : BST_UNCHECKED, 0);
         EnableWindow(dlg.hCloseAfter, FALSE);
         SetWindowTextA(dlg.hCloseAfter, "Tutup GameMenu sesudah game dibuka (diatur dari server)");
@@ -5841,11 +8037,9 @@ static bool settings_dialog(HWND parent) {
     // MINIMIZE; client pakai nilai server selama terhubung, kalau tidak
     // terhubung pakai nilai lokal).
     dlg.hMinimize = CreateWindowA("BUTTON", "Minimize ke taskbar saat game diklik",
-        WS_VISIBLE | WS_CHILD | BS_AUTOCHECKBOX, 12, 120, 436, 20, hwnd, (HMENU)ST_MINIMIZE, NULL, NULL);
+        WS_VISIBLE | WS_CHILD | BS_AUTOCHECKBOX, 12, 120, 600, 20, hwnd, (HMENU)ST_MINIMIZE, NULL, NULL);
     SendMessageA(dlg.hMinimize, WM_SETFONT, (WPARAM)f, TRUE);
-#if !GM_IS_CLIENT
-    tab_reg(&dlg, 4, dlg.hMinimize);
-#endif
+tab_reg(&dlg, 2, dlg.hMinimize);
     SendMessageA(dlg.hMinimize, BM_SETCHECK, g_minimizeAfterPlay ? BST_CHECKED : BST_UNCHECKED, 0);
 #if GM_IS_SERVER
     // v33.13 GLOBAL: checkbox ini pengatur buat SEMUA client (nilai dikirim
@@ -5855,7 +8049,7 @@ static bool settings_dialog(HWND parent) {
     // kalau terhubung ke server dan server mengirim MINIMIZE, tampilkan
     // nilai server dan kunci kontrol (diatur dari server); kalau tidak,
     // tampilkan nilai lokal dan bisa diubah.
-    if (g_remote && g_minimizeFromServer) {
+    if (g_minimizeFromServer) { // v23 cache server juga kunci
         SendMessageA(dlg.hMinimize, BM_SETCHECK, g_minimizeServer ? BST_CHECKED : BST_UNCHECKED, 0);
         EnableWindow(dlg.hMinimize, FALSE);
         SetWindowTextA(dlg.hMinimize, "Minimize ke taskbar saat game diklik (diatur dari server)");
@@ -5867,110 +8061,105 @@ static bool settings_dialog(HWND parent) {
     dlg.hTicker = CreateWindowA("BUTTON", "Tampilkan teks berjalan",
         WS_VISIBLE | WS_CHILD | BS_AUTOCHECKBOX, 12, 148, 300, 20, hwnd, (HMENU)ST_TICKER, NULL, NULL);
     SendMessageA(dlg.hTicker, WM_SETFONT, (WPARAM)f, TRUE);
-    tab_reg(&dlg, 4, dlg.hTicker);
+    tab_reg(&dlg, 2, dlg.hTicker);
     SendMessageA(dlg.hTicker, BM_SETCHECK, g_tickerOn ? BST_CHECKED : BST_UNCHECKED, 0);
     // v2 gabungan: saklar ON/OFF chat di tab Umum (server + client).
     // OFF client = tombol+jendela chat sembunyi, poll inbox berhenti.
     // OFF server = poll Telegram + inbox HTTP berhenti, GameMenu tetap
     // jalan. Berlaku langsung saat Terapkan/Simpan, tanpa restart.
-    dlg.chatOnPrev = chat_onoff_read();
+    dlg.chatOnPrev = ChatGabungGetOn()!=0; // v23 keadaan memori
     dlg.hChatOn = CreateWindowA("BUTTON", "Chat aktif (ON/OFF chat)",
-        WS_VISIBLE | WS_CHILD | BS_AUTOCHECKBOX, 12, 176, 360, 20, hwnd, (HMENU)ST_CHATON, NULL, NULL);
+        WS_VISIBLE | WS_CHILD | BS_AUTOCHECKBOX, 12, 40, 360, 20, hwnd, (HMENU)ST_CHATON, NULL, NULL);
     SendMessageA(dlg.hChatOn, WM_SETFONT, (WPARAM)f, TRUE);
-    tab_reg(&dlg, 4, dlg.hChatOn);
+    tab_reg(&dlg, 6, dlg.hChatOn);
     SendMessageA(dlg.hChatOn, BM_SETCHECK, dlg.chatOnPrev ? BST_CHECKED : BST_UNCHECKED, 0);
     HWND hChatNote = CreateWindowA("STATIC",
-        "Matikan centang = chat OFF. Berlaku langsung, tanpa restart.\r\n"
+        "Klik centang = chat langsung ON/OFF, tanpa restart.\r\n"
         "Tersimpan di chat-onoff.txt sebelah program (isi on/off).",
-        WS_VISIBLE | WS_CHILD, 12, 200, 436, 32, hwnd, NULL, NULL, NULL);
+        WS_VISIBLE | WS_CHILD, 12, 64, 560, 32, hwnd, NULL, NULL, NULL);
     SendMessageA(hChatNote, WM_SETFONT, (WPARAM)f, TRUE);
-    tab_reg(&dlg, 4, hChatNote);
+    tab_reg(&dlg, 6, hChatNote);
 #if GM_IS_CLIENT
-    // v33.22: di client, tab Umum hanya menampilkan "Tampilkan teks berjalan".
-    // Kontrol lain disembunyikan (tidak di-register ke tab) + checkbox ticker
-    // dinaikkan ke atas biar tidak ada ruang kosong.
-    ShowWindow(hLgm, SW_HIDE);
-    ShowWindow(dlg.hClose, SW_HIDE);
-    ShowWindow(dlg.hCloseAfter, SW_HIDE);
-    ShowWindow(dlg.hMinimize, SW_HIDE);
-    SetWindowPos(dlg.hTicker, NULL, 12, 64, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
-    SetWindowPos(dlg.hChatOn, NULL, 12, 92, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
-    SetWindowPos(hChatNote, NULL, 12, 116, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+    // v15: semua tab tampil di client; pengaturan global server terkunci.
+    EnableWindow(dlg.hClose, FALSE);
 #endif
-    // ===== TAB 2: Proteksi + Password + Keamanan Game =====
+    // ===== TAB 3: Proteksi + Password + Keamanan Game =====
     HWND hL8 = CreateWindowA("STATIC", "Proteksi",
         WS_VISIBLE | WS_CHILD, 12, 40, 200, 18, hwnd, NULL, NULL, NULL);
     SendMessageA(hL8, WM_SETFONT, (WPARAM)f, TRUE);
-    tab_reg(&dlg, 2, hL8);
+    tab_reg(&dlg, 3, hL8);
     dlg.hProt = CreateWindowA("BUTTON", "Proteksi aktif",
         WS_VISIBLE | WS_CHILD | BS_AUTOCHECKBOX, 12, 64, 200, 20, hwnd, (HMENU)ST_PROT, NULL, NULL);
     SendMessageA(dlg.hProt, WM_SETFONT, (WPARAM)f, TRUE);
-    tab_reg(&dlg, 2, dlg.hProt);
+    tab_reg(&dlg, 3, dlg.hProt);
     SendMessageA(dlg.hProt, BM_SETCHECK, g_protActive ? BST_CHECKED : BST_UNCHECKED, 0);
     HWND hProtSet = CreateWindowA("BUTTON", "Pengaturan Proteksi...",
         WS_VISIBLE | WS_CHILD, 12, 92, 180, 26, hwnd, (HMENU)ST_PROTSET, NULL, NULL);
     SendMessageA(hProtSet, WM_SETFONT, (WPARAM)f, TRUE);
-    tab_reg(&dlg, 2, hProtSet);
+    tab_reg(&dlg, 3, hProtSet);
     HWND hL9 = CreateWindowA("STATIC", "Password Pengaturan",
         WS_VISIBLE | WS_CHILD, 12, 132, 200, 18, hwnd, NULL, NULL, NULL);
     SendMessageA(hL9, WM_SETFONT, (WPARAM)f, TRUE);
-    tab_reg(&dlg, 2, hL9);
+    tab_reg(&dlg, 3, hL9);
     HWND hL10 = CreateWindowA("STATIC", "Password baru:",
         WS_VISIBLE | WS_CHILD, 12, 156, 100, 18, hwnd, NULL, NULL, NULL);
     SendMessageA(hL10, WM_SETFONT, (WPARAM)f, TRUE);
-    tab_reg(&dlg, 2, hL10);
+    tab_reg(&dlg, 3, hL10);
     dlg.hPw1 = CreateWindowA("EDIT", "",
         WS_VISIBLE | WS_CHILD | WS_BORDER | ES_PASSWORD | ES_AUTOHSCROLL,
         120, 152, 140, 24, hwnd, (HMENU)ST_PW1, NULL, NULL);
     SendMessageA(dlg.hPw1, WM_SETFONT, (WPARAM)f, TRUE);
-    tab_reg(&dlg, 2, dlg.hPw1);
+    tab_reg(&dlg, 3, dlg.hPw1);
     HWND hL11 = CreateWindowA("STATIC", "Ulangi:",
         WS_VISIBLE | WS_CHILD, 270, 156, 50, 18, hwnd, NULL, NULL, NULL);
     SendMessageA(hL11, WM_SETFONT, (WPARAM)f, TRUE);
-    tab_reg(&dlg, 2, hL11);
+    tab_reg(&dlg, 3, hL11);
     dlg.hPw2 = CreateWindowA("EDIT", "",
         WS_VISIBLE | WS_CHILD | WS_BORDER | ES_PASSWORD | ES_AUTOHSCROLL,
         320, 152, 120, 24, hwnd, (HMENU)ST_PW2, NULL, NULL);
     SendMessageA(dlg.hPw2, WM_SETFONT, (WPARAM)f, TRUE);
-    tab_reg(&dlg, 2, dlg.hPw2);
+    tab_reg(&dlg, 3, dlg.hPw2);
     HWND hPwSave = CreateWindowA("BUTTON", "Atur Password",
         WS_VISIBLE | WS_CHILD, 12, 184, 120, 26, hwnd, (HMENU)ST_PWSAVE, NULL, NULL);
     SendMessageA(hPwSave, WM_SETFONT, (WPARAM)f, TRUE);
-    tab_reg(&dlg, 2, hPwSave);
+    tab_reg(&dlg, 3, hPwSave);
     dlg.hPwStatus = CreateWindowA("STATIC", pw_has() ? "Password: sudah diatur" : "Password: belum diatur",
         WS_VISIBLE | WS_CHILD, 140, 188, 300, 18, hwnd, (HMENU)ST_PWSTATUS, NULL, NULL);
     SendMessageA(dlg.hPwStatus, WM_SETFONT, (WPARAM)f, TRUE);
-    tab_reg(&dlg, 2, dlg.hPwStatus);
+    tab_reg(&dlg, 3, dlg.hPwStatus);
     HWND hNote1 = CreateWindowA("STATIC", "Kosongkan kedua kolom lalu Atur Password buat hapus password.",
         WS_VISIBLE | WS_CHILD, 12, 216, 436, 16, hwnd, NULL, NULL, NULL);
     SendMessageA(hNote1, WM_SETFONT, (WPARAM)f, TRUE);
-    tab_reg(&dlg, 2, hNote1);
+    tab_reg(&dlg, 3, hNote1);
 #if GM_IS_SERVER
     const char* pwNote = "Kalau lupa password, hapus file password.txt di folder Data.";
 #else
-    const char* pwNote = "Kalau lupa password, hapus file password.txt di folder Data.";
+    const char* pwNote = "Password diatur di server; client memverifikasi ke server.";
+#endif
+#if GM_IS_CLIENT
+    EnableWindow(dlg.hPw1,FALSE); EnableWindow(dlg.hPw2,FALSE); EnableWindow(hPwSave,FALSE);
 #endif
     HWND hNote2 = CreateWindowA("STATIC", pwNote,
         WS_VISIBLE | WS_CHILD, 12, 234, 436, 16, hwnd, NULL, NULL, NULL);
     SendMessageA(hNote2, WM_SETFONT, (WPARAM)f, TRUE);
-    tab_reg(&dlg, 2, hNote2);
+    tab_reg(&dlg, 3, hNote2);
     // v33: Keamanan Game — 1-game + kunci drive (server saja; client cuma lihat)
     HWND hLsec = CreateWindowA("STATIC", "Keamanan Game",
-        WS_VISIBLE | WS_CHILD, 12, 258, 200, 18, hwnd, NULL, NULL, NULL);
+        WS_VISIBLE | WS_CHILD, 12, 254, 200, 18, hwnd, NULL, NULL, NULL);
     SendMessageA(hLsec, WM_SETFONT, (WPARAM)f, TRUE);
-    tab_reg(&dlg, 2, hLsec);
-    dlg.hOneGame = CreateWindowA("BUTTON", "Cuma 1 game yang jalan",
-        WS_VISIBLE | WS_CHILD | BS_AUTOCHECKBOX, 12, 282, 200, 20, hwnd, (HMENU)ST_ONEGAME, NULL, NULL);
+    tab_reg(&dlg, 3, hLsec);
+    dlg.hOneGame = CreateWindowA("BUTTON", "Cuma 1 game yang jalan (berlaku semua client)",
+        WS_VISIBLE | WS_CHILD | BS_AUTOCHECKBOX, 12, 276, 340, 20, hwnd, (HMENU)ST_ONEGAME, NULL, NULL);
     SendMessageA(dlg.hOneGame, WM_SETFONT, (WPARAM)f, TRUE);
-    tab_reg(&dlg, 2, dlg.hOneGame);
-    dlg.hDriveLock = CreateWindowA("BUTTON", "Kunci drive game",
-        WS_VISIBLE | WS_CHILD | BS_AUTOCHECKBOX, 220, 282, 130, 20, hwnd, (HMENU)ST_DRIVELOCK, NULL, NULL);
+    tab_reg(&dlg, 3, dlg.hOneGame);
+    dlg.hDriveLock = CreateWindowA("BUTTON", "Kunci drive game di client (server tidak dikunci)",
+        WS_VISIBLE | WS_CHILD | BS_AUTOCHECKBOX, 12, 300, 340, 20, hwnd, (HMENU)ST_DRIVELOCK, NULL, NULL);
     SendMessageA(dlg.hDriveLock, WM_SETFONT, (WPARAM)f, TRUE);
-    tab_reg(&dlg, 2, dlg.hDriveLock);
+    tab_reg(&dlg, 3, dlg.hDriveLock);
     HWND hLdl = CreateWindowA("STATIC", "Huruf:",
-        WS_VISIBLE | WS_CHILD, 355, 286, 40, 18, hwnd, NULL, NULL, NULL);
+        WS_VISIBLE | WS_CHILD, 355, 304, 40, 18, hwnd, NULL, NULL, NULL);
     SendMessageA(hLdl, WM_SETFONT, (WPARAM)f, TRUE);
-    tab_reg(&dlg, 2, hLdl);
+    tab_reg(&dlg, 3, hLdl);
     char dlb[2] = {0, 0};
 #if GM_IS_SERVER
     SendMessageA(dlg.hOneGame, BM_SETCHECK, g_oneGame ? BST_CHECKED : BST_UNCHECKED, 0);
@@ -5987,112 +8176,483 @@ static bool settings_dialog(HWND parent) {
 #endif
     dlg.hDriveLetter = CreateWindowA("EDIT", dlb,
         WS_VISIBLE | WS_CHILD | WS_BORDER | ES_AUTOHSCROLL | ES_UPPERCASE,
-        400, 282, 30, 20, hwnd, (HMENU)ST_DRIVELETTER, NULL, NULL);
+        400, 300, 30, 20, hwnd, (HMENU)ST_DRIVELETTER, NULL, NULL);
     SendMessageA(dlg.hDriveLetter, WM_SETFONT, (WPARAM)f, TRUE);
-    tab_reg(&dlg, 2, dlg.hDriveLetter);
+    tab_reg(&dlg, 3, dlg.hDriveLetter);
 #if GM_IS_CLIENT
     EnableWindow(dlg.hDriveLetter, FALSE);
 #endif
-    // ===== TAB 1: Database =====
+    // ===== TAB 4: Database =====
     HWND hLdb = CreateWindowA("STATIC", "Database (server/client):",
         WS_VISIBLE | WS_CHILD, 12, 40, 300, 18, hwnd, NULL, NULL, NULL);
     SendMessageA(hLdb, WM_SETFONT, (WPARAM)f, TRUE);
-    tab_reg(&dlg, 1, hLdb);
+    tab_reg(&dlg, 4, hLdb);
     dlg.hDb = CreateWindowA("EDIT", dlg.dbPath,
         WS_VISIBLE | WS_CHILD | WS_BORDER | ES_AUTOHSCROLL,
         12, 64, 300, 24, hwnd, (HMENU)ST_DB, NULL, NULL);
     SendMessageA(dlg.hDb, WM_SETFONT, (WPARAM)f, TRUE);
-    tab_reg(&dlg, 1, dlg.hDb);
-    HWND hDbSet = CreateWindowA("BUTTON", "Pilih Folder...",
+    tab_reg(&dlg, 4, dlg.hDb);
+    HWND hDbSet = CreateWindowA("BUTTON", "Cari Folder...", // v20 nama sama tombol Cari lain, posisi tetap di ujung kotak
         WS_VISIBLE | WS_CHILD, 320, 62, 120, 26, hwnd, (HMENU)ST_DBSET, NULL, NULL);
     SendMessageA(hDbSet, WM_SETFONT, (WPARAM)f, TRUE);
-    tab_reg(&dlg, 1, hDbSet);
+    tab_reg(&dlg, 4, hDbSet);
     HWND hLdb2 = CreateWindowA("STATIC",
         "Kosong = di sebelah exe. Isi folder server biar sama.",
         WS_VISIBLE | WS_CHILD, 12, 94, 436, 16, hwnd, NULL, NULL, NULL);
     SendMessageA(hLdb2, WM_SETFONT, (WPARAM)f, TRUE);
-    tab_reg(&dlg, 1, hLdb2);
+    tab_reg(&dlg, 4, hLdb2);
 #if GM_IS_CLIENT
     // v30 client: pengaturan Database hanya di server — matikan kontrolnya
     EnableWindow(dlg.hDb, FALSE);
     EnableWindow(hDbSet, FALSE);
     SetWindowTextA(hLdb, "Database: hanya di server (client ambil dari server).");
-    SetWindowTextA(hLdb2, "Alamat server diatur di tampilan.txt (server= / port=).");
+    SetWindowTextA(hLdb2, "Alamat server diatur di tab Jaringan.");
 #endif
-    // ===== TAB 3: Panel Kiri =====
+    // ===== TAB 1: Panel Kiri =====
     HWND hLpanel = CreateWindowA("STATIC", "Panel Kiri (QRIS / HARGA / PENGUMUMAN)",
         WS_VISIBLE | WS_CHILD, 12, 40, 300, 18, hwnd, NULL, NULL, NULL);
     SendMessageA(hLpanel, WM_SETFONT, (WPARAM)f, TRUE);
-    tab_reg(&dlg, 3, hLpanel);
+    tab_reg(&dlg, 1, hLpanel);
     HWND hLpw = CreateWindowA("STATIC", "Lebar panel:",
         WS_VISIBLE | WS_CHILD, 12, 64, 85, 18, hwnd, NULL, NULL, NULL);
     SendMessageA(hLpw, WM_SETFONT, (WPARAM)f, TRUE);
-    tab_reg(&dlg, 3, hLpw);
+    tab_reg(&dlg, 1, hLpw);
     char plw[16]; snprintf(plw, sizeof(plw), "%d", SIDEBAR_W);
     dlg.hPanelW = CreateWindowA("EDIT", plw,
         WS_VISIBLE | WS_CHILD | WS_BORDER | ES_NUMBER | ES_AUTOHSCROLL,
         100, 60, 55, 24, hwnd, (HMENU)ST_PANELW, NULL, NULL);
     SendMessageA(dlg.hPanelW, WM_SETFONT, (WPARAM)f, TRUE);
-    tab_reg(&dlg, 3, dlg.hPanelW);
+    tab_reg(&dlg, 1, dlg.hPanelW);
     HWND hLpq = CreateWindowA("STATIC", "Ukuran QR:",
         WS_VISIBLE | WS_CHILD, 170, 64, 75, 18, hwnd, NULL, NULL, NULL);
     SendMessageA(hLpq, WM_SETFONT, (WPARAM)f, TRUE);
-    tab_reg(&dlg, 3, hLpq);
+    tab_reg(&dlg, 1, hLpq);
     char pqr2[16]; snprintf(pqr2, sizeof(pqr2), "%d", g_panelQr);
     dlg.hPanelQr = CreateWindowA("EDIT", pqr2,
         WS_VISIBLE | WS_CHILD | WS_BORDER | ES_NUMBER | ES_AUTOHSCROLL,
         250, 60, 55, 24, hwnd, (HMENU)ST_PANELQR, NULL, NULL);
     SendMessageA(dlg.hPanelQr, WM_SETFONT, (WPARAM)f, TRUE);
-    tab_reg(&dlg, 3, dlg.hPanelQr);
+    tab_reg(&dlg, 1, dlg.hPanelQr);
     HWND hLpq2 = CreateWindowA("STATIC", "(0 = 200 tetap)",
         WS_VISIBLE | WS_CHILD, 315, 64, 130, 18, hwnd, NULL, NULL, NULL);
     SendMessageA(hLpq2, WM_SETFONT, (WPARAM)f, TRUE);
-    tab_reg(&dlg, 3, hLpq2);
+    tab_reg(&dlg, 1, hLpq2);
     dlg.hPanelQris = CreateWindowA("BUTTON", "Tampilkan QRIS",
         WS_VISIBLE | WS_CHILD | BS_AUTOCHECKBOX, 12, 92, 120, 20, hwnd, (HMENU)ST_PANELQRIS, NULL, NULL);
     SendMessageA(dlg.hPanelQris, WM_SETFONT, (WPARAM)f, TRUE);
-    tab_reg(&dlg, 3, dlg.hPanelQris);
+    tab_reg(&dlg, 1, dlg.hPanelQris);
     SendMessageA(dlg.hPanelQris, BM_SETCHECK, g_panelQris ? BST_CHECKED : BST_UNCHECKED, 0);
     dlg.hPanelHarga = CreateWindowA("BUTTON", "Tampilkan HARGA",
         WS_VISIBLE | WS_CHILD | BS_AUTOCHECKBOX, 140, 92, 130, 20, hwnd, (HMENU)ST_PANELHARGA, NULL, NULL);
     SendMessageA(dlg.hPanelHarga, WM_SETFONT, (WPARAM)f, TRUE);
-    tab_reg(&dlg, 3, dlg.hPanelHarga);
+    tab_reg(&dlg, 1, dlg.hPanelHarga);
     SendMessageA(dlg.hPanelHarga, BM_SETCHECK, g_panelHarga ? BST_CHECKED : BST_UNCHECKED, 0);
     dlg.hPanelUmum = CreateWindowA("BUTTON", "Tampilkan PENGUMUMAN",
         WS_VISIBLE | WS_CHILD | BS_AUTOCHECKBOX, 280, 92, 165, 20, hwnd, (HMENU)ST_PANELUMUM, NULL, NULL);
     SendMessageA(dlg.hPanelUmum, WM_SETFONT, (WPARAM)f, TRUE);
-    tab_reg(&dlg, 3, dlg.hPanelUmum);
+    tab_reg(&dlg, 1, dlg.hPanelUmum);
     SendMessageA(dlg.hPanelUmum, BM_SETCHECK, g_panelUmum ? BST_CHECKED : BST_UNCHECKED, 0);
     dlg.hPanelBuka = CreateWindowA("BUTTON", "Panel terbuka tiap dibuka",
         WS_VISIBLE | WS_CHILD | BS_AUTOCHECKBOX, 12, 120, 200, 20, hwnd, (HMENU)ST_PANELBUKA, NULL, NULL);
     SendMessageA(dlg.hPanelBuka, WM_SETFONT, (WPARAM)f, TRUE);
-    tab_reg(&dlg, 3, dlg.hPanelBuka);
+    tab_reg(&dlg, 1, dlg.hPanelBuka);
     SendMessageA(dlg.hPanelBuka, BM_SETCHECK, g_panelBuka ? BST_CHECKED : BST_UNCHECKED, 0);
     dlg.hMaximal = CreateWindowA("BUTTON", "Buka maximize (butuh restart)",
         WS_VISIBLE | WS_CHILD | BS_AUTOCHECKBOX, 220, 120, 230, 20, hwnd, (HMENU)ST_MAXIMAL, NULL, NULL);
     SendMessageA(dlg.hMaximal, WM_SETFONT, (WPARAM)f, TRUE);
-    tab_reg(&dlg, 3, dlg.hMaximal);
+    tab_reg(&dlg, 1, dlg.hMaximal);
     SendMessageA(dlg.hMaximal, BM_SETCHECK, g_maksimal ? BST_CHECKED : BST_UNCHECKED, 0);
+
+    // ===== v15: kontrol tambahan semua tab =====
+    auto mkLab=[&](int tab,const char* txt,int x,int y,int w){ HWND h=CreateWindowA("STATIC",txt,WS_VISIBLE|WS_CHILD,x,y,w,18,hwnd,NULL,NULL,NULL); SendMessageA(h,WM_SETFONT,(WPARAM)f,TRUE); tab_reg(&dlg,tab,h); return h; };
+    auto mkEdit=[&](int tab,int id,const std::string& val,int x,int y,int w,int hgt,bool multi=false,bool pass=false){
+      DWORD st=WS_VISIBLE|WS_CHILD|WS_BORDER|ES_AUTOHSCROLL; if(multi)st|=ES_MULTILINE|ES_AUTOVSCROLL|WS_VSCROLL|WS_HSCROLL|ES_WANTRETURN; if(pass)st|=ES_PASSWORD;
+      HWND h=CreateWindowA("EDIT",(multi?to_crlf(val):val).c_str(),st,x,y,w,hgt,hwnd,(HMENU)(INT_PTR)id,NULL,NULL); SendMessageA(h,WM_SETFONT,(WPARAM)f,TRUE); tab_reg(&dlg,tab,h);
+      if(multi) SendMessageA(h,EM_LIMITTEXT,60000,0); // v23 jangan terpotong 30rb diam-diam
+      return h; };
+    auto mkBtn=[&](int tab,int id,const char* txt,int x,int y,int w){ HWND h=CreateWindowA("BUTTON",txt,WS_VISIBLE|WS_CHILD,x,y,w,26,hwnd,(HMENU)(INT_PTR)id,NULL,NULL); SendMessageA(h,WM_SETFONT,(WPARAM)f,TRUE); tab_reg(&dlg,tab,h); return h; };
+    auto mkChk=[&](int tab,int id,const char* txt,int x,int y,int w,bool on){ HWND h=CreateWindowA("BUTTON",txt,WS_VISIBLE|WS_CHILD|BS_AUTOCHECKBOX,x,y,w,20,hwnd,(HMENU)(INT_PTR)id,NULL,NULL); SendMessageA(h,WM_SETFONT,(WPARAM)f,TRUE); tab_reg(&dlg,tab,h); SendMessageA(h,BM_SETCHECK,on?BST_CHECKED:BST_UNCHECKED,0); return h; };
+    // v19: edit wide buat emoji (nilai UTF-8 dari file -> UTF-16 di kotak)
+    auto mkEditU=[&](int tab,int id,const std::string& val,int x,int y,int w,int hgt,bool multi=false){
+      DWORD st=WS_VISIBLE|WS_CHILD|WS_BORDER|ES_AUTOHSCROLL; if(multi)st|=ES_MULTILINE|ES_AUTOVSCROLL|WS_VSCROLL|WS_HSCROLL|ES_WANTRETURN;
+      HWND h=CreateWindowW(L"EDIT",utf8_to_w(val).c_str(),st,x,y,w,hgt,hwnd,(HMENU)(INT_PTR)id,NULL,NULL);
+      SendMessageW(h,WM_SETFONT,(WPARAM)f,TRUE); tab_reg(&dlg,tab,h);
+      if(multi) SendMessageW(h,EM_LIMITTEXT,60000,0); // v27 sama mkEdit
+      emoji_edit_install(h); return h; }; // v22 paste emoji CF_UNICODETEXT
+    // Tampilan: judul
+    mkLab(0,"Judul jendela:",12,282,110); dlg.hJudul=mkEdit(0,ST_JUDUL,g_judul,125,278,200,24); SendMessageA(dlg.hJudul,EM_LIMITTEXT,200,0);
+    // v20: kotak nama file gambar latar + tombol Cari di ujungnya
+    // (tombolnya sama dengan Cari Gambar di atas, hasil masuk kotak)
+    mkLab(0,"Gambar latar:",335,282,85);
+    dlg.hBgImgPath=mkEdit(0,ST_BGIMG_PATH,dlg.bgImageFile,422,278,130,24);
+    mkBtn(0,ST_BGIMG,"Cari...",557,277,70);
+    // Panel Kiri: harga/pengumuman/qris
+    mkLab(1,"Isi HARGA:",12,152,200);
+#if GM_IS_CLIENT
+    dlg.hHarga=mkEditU(1,ST_HARGA,g_hargaText,12,172,300,130,true);
+#else
+    dlg.hHarga=mkEditU(1,ST_HARGA,cfg_read_any("harga.txt"),12,172,300,130,true);
+#endif
+    mkLab(1,"Isi PENGUMUMAN:",325,152,200);
+#if GM_IS_CLIENT
+    dlg.hUmumTxt=mkEditU(1,ST_UMUMTXT,g_umumText,325,172,300,130,true);
+#else
+    dlg.hUmumTxt=mkEditU(1,ST_UMUMTXT,cfg_read_any("pengumuman.txt"),325,172,300,130,true);
+#endif
+    // v20: kotak path gambar QRIS + tombol Cari di ujungnya
+    mkLab(1,"Gambar QRIS:",12,316,90);
+    { std::string qp; const char* cand[3]={"qris.png","qris.jpg","qris.jpeg"};
+      for(int i=0;i<3;i++){ std::string c=data_path_read(cand[i]);
+        if(GetFileAttributesA(c.c_str())!=INVALID_FILE_ATTRIBUTES){ qp=c; break; } }
+      dlg.hQrisPath=mkEdit(1,ST_QRIS_PATH,qp,105,312,420,24); }
+    HWND hQrisBrowse=mkBtn(1,ST_QRISFILE,"Cari...",530,311,85);
+    mkLab(1,"Gambar QRIS yang dipilih disalin ke folder Data.",12,342,400);
+#if GM_IS_CLIENT
+    // v23: isi panel milik server, client cuma lihat nilai efektif
+    EnableWindow(dlg.hHarga,FALSE); EnableWindow(dlg.hUmumTxt,FALSE);
+    EnableWindow(dlg.hQrisPath,FALSE); EnableWindow(hQrisBrowse,FALSE);
+#endif
+    // Umum: daftar/kecuali
+    mkLab(2,"Daftar game 1-game (satu exe per baris):",12,186,300); dlg.hDaftarGame=mkEdit(2,ST_DAFTARGAME,cfg_read_any("daftar-game.txt"),12,206,300,192,true); // v28 naik, celah kosong diisi
+    HWND hDaftarImp=mkBtn(2,ST_IMPEXP0+2,"Impor txt",12,406,145); HWND hDaftarExp=mkBtn(2,ST_IMPEXP0+3,"Ekspor txt",167,406,145);
+#if GM_IS_CLIENT
+    EnableWindow(dlg.hDaftarGame,FALSE); EnableWindow(hDaftarImp,FALSE); EnableWindow(hDaftarExp,FALSE); // milik server
+#endif
+    mkLab(2,"Pengecualian 1-game:",325,186,200); dlg.hKecuali=mkEdit(2,ST_KECUALI,cfg_read_any("kecuali-1game.txt"),325,206,300,192,true);
+    HWND hKecualiImp=mkBtn(2,ST_IMPEXP0+4,"Impor txt",325,406,145); HWND hKecualiExp=mkBtn(2,ST_IMPEXP0+5,"Ekspor txt",480,406,145);
+#if GM_IS_CLIENT
+    EnableWindow(dlg.hKecuali,FALSE); EnableWindow(hKecualiImp,FALSE); EnableWindow(hKecualiExp,FALSE); // milik server
+#endif
+    // v32: kotak isi teks berjalan di sebelah checkbox tab Umum
+    // (Ade 14 Des 01:56 "nulisnya di mana ini"). Dulu isinya cuma
+    // dari PENGUMUMAN tab Panel Kiri, tidak kelihatan hubungannya.
+    // Kosong = ikut PENGUMUMAN. Milik server; client lihat nilai
+    // efektif dari server, kotak terkunci.
+    mkLab(2,"Isi teks berjalan:",325,148,110);
+#if GM_IS_CLIENT
+    dlg.hTickerTxt=mkEditU(2,ST_TICKERTXT,g_tickerText,440,144,185,24);
+    EnableWindow(dlg.hTickerTxt,FALSE);
+#else
+    dlg.hTickerTxt=mkEditU(2,ST_TICKERTXT,cfg_read_any("teks-berjalan.txt"),440,144,185,24);
+#endif
+    SendMessageW(dlg.hTickerTxt,EM_LIMITTEXT,500,0);
+    // Proteksi: kata, redirect, kill, kunci file
+    // v30: satu kotak kata blokir (utama+tambahan digabung dedup,
+    // Ade 14 Des 01:47 "gabungin aja ngapain ada 2"). Nambah kata
+    // tinggal tambah baris di kotak ini. Simpan = satu file
+    // kata-blokir.txt, file tambahan lama dihapus.
+    mkLab(3,"Kata blokir (satu per baris):",460,40,165); dlg.hKata=mkEdit(3,ST_KATABLOKIR,kata_blokir_gabung(),460,60,165,186,true);
+    mkBtn(3,ST_IMPEXP0+0,"Impor txt",460,252,80); mkBtn(3,ST_IMPEXP0+1,"Ekspor txt",545,252,80);
+    mkLab(3,"Redirect sesudah diblokir:",12,334,190); dlg.hRedirect=mkEdit(3,ST_REDIRECT,g_protRedirect,205,330,300,24); // v28 dulu y308 menimpa Kunci drive
+    dlg.hKill=mkChk(3,ST_KILL,"Matikan browser (bukan cuma tutup tab)",12,362,320,g_protKill!=0);
+    mkLab(3,"Proteksi file config folder:",12,390,220);
+    mkBtn(3,ST_LOCKFILES,"Kunci File",12,410,110); mkBtn(3,ST_UNLOCKFILES,"Buka Kunci",132,410,110);
+    dlg.hLockStatus=mkLab(3,cfg_is_locked()?"File config: TERKUNCI":"File config: terbuka (bisa diedit dari folder)",255,414,360);
+    mkLab(3,"Terkunci = disembunyikan + tidak bisa diedit user biasa + token teracak. Admin bisa bobol.",12,442,610); // v28 dipendekkan biar tidak kepotong
+    // Database: covers/kategori/games.
+    // v26: kotak Barang Tagihan dihapus dari sini (daftar barang/
+    // lambang cukup di tab Tagihan).
+    // v29: form Akun pelanggan + Persetujuan akun baru DIHAPUS dari
+    // sini (Ade 14 Des 01:39-01:40: "ini bukannya sama" dengan
+    // dialog Kelola Akun Pelanggan, "yang di Pengaturan yang
+    // dihapus"). Akun pelanggan cukup satu tempat: dialog Kelola
+    // Akun (tombol Kelola Akun di jendela Tagihan server). Layout
+    // dirapikan: folder covers naik, kotak kategori lebih tinggi.
+    mkLab(4,"Folder covers:",12,122,110);
+    { dlg.hCovers=mkEdit(4,ST_COVERS,covers_dir(),125,118,325,24); }
+    // v20: tombol Cari di ujung kotak folder covers + Buka foldernya.
+    // Kosongkan/samakan bawaan pas Simpan = ikut folder database lagi.
+    HWND hCoversBrowse=mkBtn(4,ST_COVERS_BROWSE,"Cari...",455,117,80);
+    HWND hCoversOpen=mkBtn(4,ST_COVERS_OPEN,"Buka",540,117,80);
+#if GM_IS_CLIENT
+    EnableWindow(dlg.hCovers,FALSE); EnableWindow(hCoversBrowse,FALSE); EnableWindow(hCoversOpen,FALSE); /* client ambil cover dari server */
+#endif
+    // v31: label petunjuk akun dihapus (Ade 14 Des 01:51 "ga usah
+    // itu"), info Daftar game dilebarkan penuh.
+    { char gi[128]; snprintf(gi,sizeof(gi),"Daftar game: %d game",(int)g_games.size()); dlg.hGamesInfo=mkLab(4,gi,12,150,610); }
+    mkLab(4,"Kategori game (baris baru = kategori baru):",12,182,300);
+    mkLab(4,"Pilihan kategori baku (bisa ditambah/dihapus):",325,182,300);
+    { std::string cats; std::vector<std::string> seen;
+      auto addcat=[&](const std::string& c){ if(c.empty())return; for(auto &e:seen) if(kategori_sama(e,c)) return; seen.push_back(c); cats+=c+"\n"; };
+      addcat("Online Game"); addcat("Offline Game");
+#if GM_IS_SERVER
+      auto pilihan=kategori_pilihan_load(true);
+#else
+      auto pilihan=kategori_pilihan_load(false);
+#endif
+      for(auto &c:pilihan) addcat(c);
+      for(auto &g:g_games) addcat(g.cat);
+      dlg.origKategori=cats; dlg.hKategori=mkEdit(4,ST_KATEGORI,cats,12,202,300,190,true);
+      // v18: combobox pilihan baku - pilih dari daftar atau ketik nama
+      // baru, lalu Tambah Pilihan / Hapus Pilihan (langsung tersimpan
+      // ke kategori.txt). Hapus pilihan tidak menghapus game.
+      dlg.hKatPilih=CreateWindowA("COMBOBOX","",WS_VISIBLE|WS_CHILD|CBS_DROPDOWN|WS_VSCROLL,325,200,300,190,hwnd,(HMENU)ST_KAT_PILIH,NULL,NULL);
+      SendMessageA(dlg.hKatPilih,WM_SETFONT,(WPARAM)f,TRUE); tab_reg(&dlg,4,dlg.hKatPilih);
+      for(auto &c:pilihan) SendMessageA(dlg.hKatPilih,CB_ADDSTRING,0,(LPARAM)c.c_str());
+      if(!pilihan.empty()) SendMessageA(dlg.hKatPilih,CB_SETCURSEL,0,0); }
+    HWND hKatImp=mkBtn(4,ST_IMPEXP0+6,"Impor txt",12,398,145); HWND hKatExp=mkBtn(4,ST_IMPEXP0+7,"Ekspor txt",167,398,145);
+    HWND hKatTambah=mkBtn(4,ST_KAT_TAMBAH,"Tambah Pilihan",325,232,145);
+    HWND hKatHapus=mkBtn(4,ST_KAT_HAPUS,"Hapus Pilihan",480,232,145);
+    mkLab(4,"Ketik nama baru lalu Tambah Pilihan.",325,268,300);
+    mkLab(4,"Hapus pilihan tidak menghapus game.",325,286,300);
+#if GM_IS_CLIENT
+    EnableWindow(dlg.hKategori,FALSE); EnableWindow(dlg.hKatPilih,FALSE);
+    EnableWindow(hKatTambah,FALSE); EnableWindow(hKatHapus,FALSE); EnableWindow(hKatImp,FALSE); EnableWindow(hKatExp,FALSE);
+#endif
+    // Jaringan
+    mkLab(5,"Mode program ini:",12,40,170);
+#if GM_IS_SERVER
+    dlg.hMode=mkEdit(5,ST_MODE,"server (exe server)",190,36,200,24);
+#else
+    dlg.hMode=mkEdit(5,ST_MODE,"client (exe client)",190,36,200,24);
+#endif
+    EnableWindow(dlg.hMode,FALSE);
+    mkLab(5,"IP server (restart):",12,72,170); dlg.hServerIp=mkEdit(5,ST_SERVERIP,g_serverHost,190,68,200,24);
+    mkLab(5,"Port GameMenu (restart):",12,104,170); {char b[32];snprintf(b,sizeof(b),"%d",g_serverPort); dlg.hPort=mkEdit(5,ST_PORT,b,190,100,100,24);}
+    mkLab(5,"Port inbox chat:",12,136,170); {std::string v=cfg_first_line(cfg_read_exe("inbox-port.txt")); if(v.empty())v="18900"; dlg.hInboxPort=mkEdit(5,ST_INBOXPORT,v,190,132,100,24);}
+    mkLab(5,"(port inbox berlaku sesudah restart)",300,136,300);
+    mkLab(5,"Nama PC ini:",12,168,170); { std::string npc=cfg_read_exe("nama-pc.txt"); std::string first; size_t a=0;
+      while(a<=npc.size()){ size_t e=npc.find('\n',a); std::string ln=npc.substr(a,e==std::string::npos?std::string::npos:e-a); trim_str(ln);
+        if(!ln.empty()&&ln[0]!=';'){ first=ln; break; } if(e==std::string::npos)break; a=e+1; }
+      dlg.hNamaPc=mkEdit(5,ST_NAMAPC,first,190,164,200,24); }
+    mkLab(5,"(kosong = nama komputer)",400,168,220);
+    mkLab(5,"Mapping nama PC (IP=nama, satu per baris):",12,204,360); dlg.hPcNama=mkEdit(5,ST_PCNAMA,cfg_read_any("pc-nama.txt"),12,224,400,148,true);
+    HWND hPcImp=mkBtn(5,ST_IMPEXP0+8,"Impor txt",12,376,195); HWND hPcExp=mkBtn(5,ST_IMPEXP0+9,"Ekspor txt",217,376,195);
+#if GM_IS_CLIENT
+    EnableWindow(dlg.hPcNama,FALSE); EnableWindow(hPcImp,FALSE); EnableWindow(hPcExp,FALSE); mkLab(5,"(mapping diatur dari server)",420,204,200); // v28 dulu right=640 kepotong
+#endif
+    // Chat
+    { std::string tg=cfg_read_exe("telegram.txt"); dlg.origEnc=cfg_line_n(tg,0).rfind("ENC1:",0)==0; dlg.origToken=scramble_dec(cfg_line_n(tg,0)); dlg.origChatId=scramble_dec(cfg_line_n(tg,1)); }
+    mkLab(6,"Token Telegram (bintang = tetap):",12,104,265); // v28 dipendekkan biar tidak kepotong dlg.hToken=mkEdit(6,ST_TOKEN,dlg.origToken.empty()?"":"********",280,100,320,24,false,true);
+    mkLab(6,"Chat ID Telegram (bintang = tetap):",12,136,260); dlg.hChatId=mkEdit(6,ST_CHATID,dlg.origChatId.empty()?"":"********",280,132,200,24,false,true);
+    mkLab(6,"Nama operator:",12,168,170); dlg.hOperator=mkEditU(6,ST_OPERATOR,cfg_first_line(cfg_read_exe("nama-operator.txt")),190,164,220,24);
+    mkLab(6,"Interval panggilan (3-30 dtk):",12,200,220); {std::string v=cfg_first_line(cfg_read_exe("call-interval.txt")); if(v.empty())v="5"; dlg.hCallInt=mkEdit(6,ST_CALLINT,v,240,196,70,24);}
+    dlg.hTokenDel=mkChk(6,ST_TOKEN_DEL,"Hapus token + Chat ID (chat Telegram mati)",12,232,420,false);
+    mkLab(6,"Tab Chat/Tagihan berlaku sesudah Simpan (chat ON/OFF langsung).",12,262,560);
+    // Tagihan
+    mkLab(7,"Format daftar Tagihan:",12,40,220);
+    dlg.hTagFmt0=CreateWindowA("BUTTON","Ringkas per orang",WS_VISIBLE|WS_CHILD|BS_AUTORADIOBUTTON|WS_GROUP,12,64,180,20,hwnd,(HMENU)ST_TAG_FMT0,NULL,NULL);
+    SendMessageA(dlg.hTagFmt0,WM_SETFONT,(WPARAM)f,TRUE); tab_reg(&dlg,7,dlg.hTagFmt0);
+    dlg.hTagFmt1=CreateWindowA("BUTTON","Detail per entri",WS_VISIBLE|WS_CHILD|BS_AUTORADIOBUTTON,200,64,180,20,hwnd,(HMENU)ST_TAG_FMT1,NULL,NULL);
+    SendMessageA(dlg.hTagFmt1,WM_SETFONT,(WPARAM)f,TRUE); tab_reg(&dlg,7,dlg.hTagFmt1);
+    { std::string tc=cfg_read_exe("tagihan.txt");
+      auto tcval=[&](const char* key)->std::string{ // v23 parse per baris sama bot
+        size_t a2=0; while(a2<tc.size()){ size_t e2=tc.find('\n',a2);
+          std::string ln=tc.substr(a2,e2==std::string::npos?std::string::npos:e2-a2);
+          size_t eq2=ln.find('=');
+          if(eq2!=std::string::npos){ std::string k=ln.substr(0,eq2),v=ln.substr(eq2+1);
+            trim_str(k); trim_str(v);
+            if(_stricmp(k.c_str(),key)==0) return v; }
+          if(e2==std::string::npos)break; a2=e2+1; } return ""; };
+      auto tcbool=[&](const char* key){ std::string v=tcval(key);
+        return !(_stricmp(v.c_str(),"0")==0||_stricmp(v.c_str(),"off")==0||
+                 _stricmp(v.c_str(),"false")==0||_stricmp(v.c_str(),"tidak")==0||
+                 _stricmp(v.c_str(),"mati")==0); };
+      bool ringkas=_stricmp(tcval("format").c_str(),"ringkas")==0;
+      SendMessageA(ringkas?dlg.hTagFmt0:dlg.hTagFmt1,BM_SETCHECK,BST_CHECKED,0);
+      dlg.hTagIcon=mkChk(7,ST_TAG_ICON,"Lambang barang",12,96,180,tcbool("lambang_barang"));
+      dlg.hTagDate=mkChk(7,ST_TAG_DATE,"Lambang tanggal kalender",200,96,220,tcbool("lambang_tanggal"));
+      dlg.hTagPc=mkChk(7,ST_TAG_PC,"Lambang PC komputer",430,96,195,tcbool("lambang_pc"));
+      std::string lamb; size_t a=0;
+      std::string emOrang="\xF0\x9F\x91\xA4", emTgl="\xF0\x9F\x97\x93\xEF\xB8\x8F",
+                  emPc="\xF0\x9F\x96\xA5\xEF\xB8\x8F", emLain="\xF0\x9F\x93\xA6";
+      while(a<tc.size()){size_t e=tc.find('\n',a); std::string ln=tc.substr(a,e==std::string::npos?std::string::npos:e-a);
+        if(!ln.empty()&&ln.back()=='\r') ln.pop_back();
+        size_t eq=ln.find('=');
+        if(eq!=std::string::npos){
+          std::string k=ln.substr(0,eq), v=ln.substr(eq+1); trim_str(k); trim_str(v);
+          if(k=="emoji_orang") emOrang=v;
+          else if(k=="emoji_tanggal") emTgl=v;
+          else if(k=="emoji_pc") emPc=v;
+          else if(k=="emoji_barang_lain") emLain=v;
+          // baris lambang diambil dari gabungan di bawah (v34)
+        }
+        if(e==std::string::npos)break; a=e+1;}
+      // v34: gabung semua nama lama dari dua salinan tagihan.txt
+      // dedup + Billing default selalu ada (dulu default cuma
+      // kalau file kosong total, Billing bisa hilang permanen).
+      { auto gab=lambang_disk_gabung();
+        if(tc.empty()&&gab.size()==1){ // belum pernah ada file: default lengkap
+          gab.push_back({"Jajanan","\xF0\x9F\x8D\xBF"});
+          gab.push_back({"Es","\xF0\x9F\xA7\x8A"}); }
+        lamb=lambang_lines(gab); }
+      dlg.origLambang=lamb;
+      mkLab(7,"Daftar lambang barang (Nama=emoji, satu per baris):",12,128,320);
+      dlg.hTagLambang=mkEditU(7,ST_TAG_LAMBANG,lamb,12,148,320,118,true);
+      mkBtn(7,ST_IMPEXP0+10,"Impor txt",12,270,155); mkBtn(7,ST_IMPEXP0+11,"Ekspor txt",177,270,155);
+      // v19: semua ikon Tagihan bisa diganti sendiri (kosong = tanpa ikon)
+      mkLab(7,"Ikon Tagihan (klik Pilih di sebelah kotak):",348,128,280);
+      mkLab(7,"Ikon orang:",348,152,150);      dlg.hTagEmojiOrang=mkEditU(7,ST_TAG_EMOJI_ORANG,emOrang,505,148,52,24);
+      dlg.hTagEmojiPick[0]=mkBtn(7,ST_TAG_EMOJI_PICK_ORANG,"Pilih",562,147,63);
+      mkLab(7,"Ikon kalender:",348,184,150);   dlg.hTagEmojiTgl=mkEditU(7,ST_TAG_EMOJI_TGL,emTgl,505,180,52,24);
+      dlg.hTagEmojiPick[1]=mkBtn(7,ST_TAG_EMOJI_PICK_TGL,"Pilih",562,179,63);
+      mkLab(7,"Ikon komputer:",348,216,150);   dlg.hTagEmojiPc=mkEditU(7,ST_TAG_EMOJI_PC,emPc,505,212,52,24);
+      dlg.hTagEmojiPick[2]=mkBtn(7,ST_TAG_EMOJI_PICK_PC,"Pilih",562,211,63);
+      mkLab(7,"Ikon barang lain:",348,248,150);dlg.hTagEmojiLain=mkEditU(7,ST_TAG_EMOJI_LAIN,emLain,505,244,52,24);
+      dlg.hTagEmojiPick[3]=mkBtn(7,ST_TAG_EMOJI_PICK_LAIN,"Pilih",562,243,63);
+      mkLab(7,"Klik Pilih, klik emoji, Simpan, /utang lagi.",348,276,275);
+    }
+    mkLab(7,"Path file Tagihan:",12,312,160); dlg.hUtangPath=mkEditU(7,ST_UTANGPATH,cfg_first_line(cfg_read_exe("utang-path.txt")),180,308,355,24);
+    mkBtn(7,ST_UTANG_BROWSE,"Cari...",545,307,80); // v20 tombol Cari di ujung kotak, v28 right=625
+    mkLab(7,"Kosong = Data\\utang.txt. Perintah Telegram tetap /utang.",12,340,500);
+    // v25 grid 111 tombol emoji di bawah tab DIHAPUS: bikin isi
+    // tab Tagihan 624px (area isi cuma 472) jadi wajib scroll
+    // dialog, dan scroll itu yang rusak berbayang di screenshot
+    // Ade 14 Des 01:15. Sekarang satu tombol membuka popup emoji
+    // 111 yang sama (bisa scroll di popup), mode sisip di kursor
+    // daftar lambang. Isi tab berakhir y=390, muat tanpa scroll.
+    // Copy-paste emoji + panel emoji Windows (Win+.) tetap jalan.
+    mkLab(7,"Lambang barang: klik di daftar (mis. belakang Kopi=), lalu:",12,368,380);
+    mkBtn(7,ST_TAG_LAMBANG_PICK,"Pilih emoji lambang...",400,364,225);
+    SendMessageW(dlg.hTagEmojiOrang,EM_LIMITTEXT,16,0);
+    SendMessageW(dlg.hTagEmojiTgl,EM_LIMITTEXT,16,0);
+    SendMessageW(dlg.hTagEmojiPc,EM_LIMITTEXT,16,0);
+    SendMessageW(dlg.hTagEmojiLain,EM_LIMITTEXT,16,0);
+#if GM_IS_CLIENT
+    // v23: Tagihan diatur dari server saja, client tidak mengedit
+    for(int i=0;i<dlg.tabN[7];i++) EnableWindow(dlg.tabCtl[7][i],FALSE);
+    mkLab(7,"(diatur dari server)",430,40,195);
+#endif
     // ----- tombol bawah: selalu kelihatan (tidak masuk tab) -----
     HWND hApply = CreateWindowA("BUTTON", "Terapkan",
-        WS_VISIBLE | WS_CHILD, 140, 314, 100, 26, hwnd, (HMENU)ST_APPLY, NULL, NULL);
+        WS_VISIBLE | WS_CHILD, 320, 478, 100, 26, hwnd, (HMENU)ST_APPLY, NULL, NULL);
     SendMessageA(hApply, WM_SETFONT, (WPARAM)f, TRUE);
     HWND hSave = CreateWindowA("BUTTON", "Simpan",
-        WS_VISIBLE | WS_CHILD | BS_DEFPUSHBUTTON, 250, 314, 100, 26, hwnd, (HMENU)ST_SAVE, NULL, NULL);
+        WS_VISIBLE | WS_CHILD | BS_DEFPUSHBUTTON, 430, 478, 100, 26, hwnd, (HMENU)ST_SAVE, NULL, NULL);
     SendMessageA(hSave, WM_SETFONT, (WPARAM)f, TRUE);
     HWND hCancel = CreateWindowA("BUTTON", "Batal",
-        WS_VISIBLE | WS_CHILD, 360, 314, 90, 26, hwnd, (HMENU)IDCANCEL, NULL, NULL);
+        WS_VISIBLE | WS_CHILD, 540, 478, 90, 26, hwnd, (HMENU)IDCANCEL, NULL, NULL);
     SendMessageA(hCancel, WM_SETFONT, (WPARAM)f, TRUE);
+    dlg.hApply = hApply; dlg.hSave = hSave; dlg.hCancel = hCancel;
+    // v21: skala semua kontrol + font ikut DPI, catat rect dasar buat
+    // scroll, sesuaikan lebar tab + posisi tombol bawah ke ukuran
+    // client sebenarnya (kalau dialog dikecilkan area kerja).
+    {
+        if (dpiScale != 1.0) {
+            LOGFONTA lf; GetObjectA(f, sizeof(lf), &lf);
+            lf.lfHeight = (LONG)(lf.lfHeight * dpiScale);
+            dlg.hFontScaled = CreateFontIndirectA(&lf);
+        }
+        HFONT useFont = dlg.hFontScaled ? dlg.hFontScaled : f;
+        // kumpulkan anak dulu (EnumChildWindows sambil SetWindowPos aman,
+        // tapi daftar eksplisit lebih jelas)
+        std::vector<HWND> kids;
+        for (HWND k = GetWindow(hwnd, GW_CHILD); k; k = GetWindow(k, GW_HWNDNEXT)) kids.push_back(k);
+        for (HWND k : kids) {
+            RECT r; GetWindowRect(k, &r);
+            MapWindowPoints(NULL, hwnd, (LPPOINT)&r, 2);
+            int nx = (int)(r.left * dpiScale + 0.5), ny = (int)(r.top * dpiScale + 0.5);
+            int nw = (int)((r.right - r.left) * dpiScale + 0.5);
+            int nh = (int)((r.bottom - r.top) * dpiScale + 0.5);
+            SetWindowPos(k, NULL, nx, ny, nw, nh, SWP_NOZORDER | SWP_NOACTIVATE);
+            SendMessageA(k, WM_SETFONT, (WPARAM)useFont, TRUE);
+        }
+        // v22: font emoji buat kotak lambang/ikon + tombol pemilih
+        // (font GUI bawaan tampil kotak buat emoji). GDI tampil
+        // monokrom, tapi glyph-nya ada; di Telegram tetap berwarna.
+        dlg.hEmojiFont = CreateFontW(-(int)(16 * dpiScale + 0.5),0,0,0,FW_NORMAL,
+            FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,
+            CLIP_DEFAULT_PRECIS,DEFAULT_QUALITY,DEFAULT_PITCH,L"Segoe UI Emoji");
+        if (!dlg.hEmojiFont)
+            dlg.hEmojiFont = CreateFontW(-(int)(16 * dpiScale + 0.5),0,0,0,FW_NORMAL,
+                FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,
+                CLIP_DEFAULT_PRECIS,DEFAULT_QUALITY,DEFAULT_PITCH,L"Segoe UI Symbol");
+        if (dlg.hEmojiFont) {
+            HWND eb[5] = {dlg.hTagLambang,dlg.hTagEmojiOrang,dlg.hTagEmojiTgl,
+                          dlg.hTagEmojiPc,dlg.hTagEmojiLain};
+            for (int i = 0; i < 5; i++)
+                if (eb[i]) SendMessageW(eb[i], WM_SETFONT, (WPARAM)dlg.hEmojiFont, TRUE);
+            for (int i = 0; i < EMOJI_PICK_N; i++)
+                if (dlg.hEmojiBtns[i])
+                    SendMessageW(dlg.hEmojiBtns[i], WM_SETFONT, (WPARAM)dlg.hEmojiFont, TRUE);
+        }
+        // v27: font monospace terbaca buat semua kotak daftar
+        // satu-per-baris + HARGA/PENGUMUMAN (tab Umum/Proteksi/
+        // Database/Jaringan/Panel Kiri). Kotak lambang tetap
+        // font emoji di atas. Consolas ada di Win7+, fallback
+        // Courier New kalau gagal dibuat.
+        dlg.hListFont = CreateFontA(-(int)(15 * dpiScale + 0.5),0,0,0,FW_NORMAL,
+            FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,
+            CLIP_DEFAULT_PRECIS,DEFAULT_QUALITY,FIXED_PITCH|FF_MODERN,"Consolas");
+        if (!dlg.hListFont)
+            dlg.hListFont = CreateFontA(-(int)(15 * dpiScale + 0.5),0,0,0,FW_NORMAL,
+                FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,
+                CLIP_DEFAULT_PRECIS,DEFAULT_QUALITY,FIXED_PITCH|FF_MODERN,"Courier New");
+        if (dlg.hListFont) {
+            HWND lb[7] = {dlg.hDaftarGame,dlg.hKecuali,dlg.hKata,
+                          dlg.hKategori,dlg.hPcNama,dlg.hHarga,dlg.hUmumTxt};
+            for (int i = 0; i < 7; i++)
+                if (lb[i]) SendMessageA(lb[i], WM_SETFONT, (WPARAM)dlg.hListFont, TRUE);
+        }
+        // v25: anak tidak mengecat area saudara (anti berbayang)
+        for (HWND k : kids) {
+            LONG_PTR st0=GetWindowLongPtrA(k,GWL_STYLE);
+            if (!(st0&WS_CLIPSIBLINGS)) SetWindowLongPtrA(k,GWL_STYLE,st0|WS_CLIPSIBLINGS);
+        }
+        // v23: Tab keyboard pindah kontrol (dulu tidak ada WS_TABSTOP)
+        for (HWND k : kids) {
+            char cls[64]=""; GetClassNameA(k,cls,sizeof(cls));
+            if (_stricmp(cls,"Edit")==0||_stricmp(cls,"Button")==0||
+                _stricmp(cls,"ComboBox")==0||_stricmp(cls,"ListBox")==0||
+                _stricmp(cls,"msctls_trackbar32")==0||_stricmp(cls,"SysTabControl32")==0) {
+                LONG_PTR st=GetWindowLongPtrA(k,GWL_STYLE);
+                if (!(st&WS_TABSTOP)) SetWindowLongPtrA(k,GWL_STYLE,st|WS_TABSTOP);
+            }
+        }
+        RECT crc; GetClientRect(hwnd, &crc);
+        dlg.viewTop = (int)(36 * dpiScale + 0.5);
+        dlg.viewBot = crc.bottom - (int)(48 * dpiScale + 0.5);
+        dlg.prevX = (int)(12 * dpiScale + 0.5); dlg.prevY = (int)(216 * dpiScale + 0.5);
+        dlg.prevW = (int)(60 * dpiScale + 0.5); dlg.prevH = (int)(24 * dpiScale + 0.5);
+        // tab selebar client, tombol bawah nempel bawah-kanan
+        SetWindowPos(dlg.hTab, NULL, (int)(12 * dpiScale + 0.5), (int)(8 * dpiScale + 0.5),
+                     crc.right - (int)(24 * dpiScale + 0.5), (int)(24 * dpiScale + 0.5),
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+        int bh = (int)(26 * dpiScale + 0.5), by = crc.bottom - (int)(42 * dpiScale + 0.5);
+        SetWindowPos(hCancel, NULL, crc.right - (int)(102 * dpiScale + 0.5), by,
+                     (int)(90 * dpiScale + 0.5), bh, SWP_NOZORDER | SWP_NOACTIVATE);
+        SetWindowPos(hSave, NULL, crc.right - (int)(212 * dpiScale + 0.5), by,
+                     (int)(100 * dpiScale + 0.5), bh, SWP_NOZORDER | SWP_NOACTIVATE);
+        SetWindowPos(hApply, NULL, crc.right - (int)(322 * dpiScale + 0.5), by,
+                     (int)(100 * dpiScale + 0.5), bh, SWP_NOZORDER | SWP_NOACTIVATE);
+        for (int i = 0; i < 8; i++)
+            for (int j = 0; j < dlg.tabN[i]; j++) {
+                RECT r; GetWindowRect(dlg.tabCtl[i][j], &r);
+                MapWindowPoints(NULL, hwnd, (LPPOINT)&r, 2);
+                dlg.tabBase[i][j] = r;
+            }
+        dlg.baseReady = true;
+    }
     tab_show(&dlg, 0);
     EnableWindow(parent, FALSE);
     ShowWindow(hwnd, SW_SHOW);
     MSG m;
-    while (!dlg.done && GetMessageA(&m, NULL, 0, 0)) {
-        if (m.message == WM_KEYDOWN && m.wParam == VK_ESCAPE) { dlg.done = true; continue; }
+    // v22: loop WIDE - loop ANSI lama membuang emoji dari panel
+    // emoji Windows/paste sebelum masuk kotak EDIT wide tab Tagihan.
+    while (!dlg.done && GetMessageW(&m, NULL, 0, 0)) {
+        if (m.message == WM_KEYDOWN && m.wParam == VK_ESCAPE) {
+            SendMessageA(hwnd, WM_COMMAND, IDCANCEL, 0); continue; } // v23 ESC=Batal
+        // v23 navigasi keyboard: Tab/Enter/panah radio jalan
+        if (IsDialogMessageW(hwnd, &m)) continue;
+        // v21: wheel yang mendarat di kontrol anak (fokus) diteruskan
+        // ke dialog buat scroll isi tab, kecuali kontrol yang memang
+        // scroll sendiri (edit multiline, listbox, combobox).
+        if (m.message == WM_MOUSEWHEEL && m.hwnd && m.hwnd != hwnd && IsChild(hwnd, m.hwnd)) {
+            char cls[64] = ""; GetClassNameA(m.hwnd, cls, sizeof(cls));
+            bool own = (_stricmp(cls, "ListBox") == 0 || _stricmp(cls, "ComboBox") == 0);
+            if (!own && _stricmp(cls, "Edit") == 0)
+                own = (GetWindowLongA(m.hwnd, GWL_STYLE) & ES_MULTILINE) != 0;
+            if (!own) { SendMessageA(hwnd, WM_MOUSEWHEEL, m.wParam, m.lParam); continue; }
+        }
         TranslateMessage(&m);
-        DispatchMessageA(&m);
+        DispatchMessageW(&m);
     }
     DestroyWindow(hwnd);
+    emoji_btn_uninstall_all();
+    emoji_edit_uninstall_all();
+    if (dlg.hEmojiFont) { DeleteObject(dlg.hEmojiFont); dlg.hEmojiFont = nullptr; }
+    if (dlg.hFontScaled) { DeleteObject(dlg.hFontScaled); dlg.hFontScaled = nullptr; }
+    if (dlg.hListFont) { DeleteObject(dlg.hListFont); dlg.hListFont = nullptr; }
     EnableWindow(parent, TRUE);
     SetForegroundWindow(parent);
     g_sdlg = nullptr;
@@ -6927,6 +9487,14 @@ static void on_paint(HWND hwnd) {
         s_bufValid = true;
         g_frameDirty = false;
     }
+    // v21: paint yang menutup seluruh area grid (sesudah scroll) juga
+    // membuat buffer frame mutakhir lagi, jadi jalur cache restore
+    // tetap kepakai dan tidak redraw penuh terus-terusan.
+    if (upd.left <= 0 && upd.top <= TOP_H && upd.right >= rc.right &&
+        upd.bottom >= grid_bottom(rc)) {
+        s_bufValid = true;
+        g_frameDirty = false;
+    }
     EndPaint(hwnd, &ps);
     if (fullPaint) paint_strip_children_now(hwnd, rc); // v9
     DWORD paintDur = GetTickCount() - paintT0; // v12 bukti sesudahnya
@@ -7493,24 +10061,53 @@ static int net_pw_check(const char* pw) {
 // Ambil daftar barang dari server (BARANG_LIST -> BITEM ... + END).
 static bool net_barang_list(std::vector<std::string>& out) {
     out.clear();
-    SOCKET s = net_connect_timeout(g_serverHost.c_str(), g_serverPort, 3000);
+    // v35 timeout jelas + pendek (LAN): dulu connect 3 dtk +
+    // HELLO 3 dtk + baris 5 dtk di UI thread = Muat Ulang delay.
+    SOCKET s = net_connect_timeout(g_serverHost.c_str(), g_serverPort, 1200);
     if (s == INVALID_SOCKET) return false;
     bool ok = false;
     do {
         LineReader rd; rd.s = s;
         if (!net_send_line(s, "HELLO")) break;
         std::string line;
-        if (!rd.getline(line, 3000)) break;
+        if (!rd.getline(line, 1200)) break;
         if (line.rfind("HELLO GameMenuServer", 0) != 0) break;
         apply_hello_tokens(line);
         if (!net_send_line(s, "BARANG_LIST")) break;
-        while (rd.getline(line, 5000)) {
+        while (rd.getline(line, 2000)) {
             if (line == "END") { ok = true; break; }
             if (line.rfind("BITEM ", 0) == 0) out.push_back(line.substr(6));
         }
     } while (false);
     closesocket(s);
     return ok;
+}
+// v33 (Plus): isi ulang dropdown Barang client dari server
+// (BARANG_LIST segar), pilihan sekarang dipertahankan kalau masih
+// ada. Dipakai pas dialog dibuka, tombol Muat Ulang, dan tiap
+// dropdown dibuka (CBN_DROPDOWN) — barang baru dari daftar
+// lambang server (mis. Kopi) muncul tanpa tutup dialog/restart.
+static bool client_barang_refresh(HWND hBarang) {
+    if (!hBarang) return false;
+    char cur[64] = "";
+    int sel = (int)SendMessageA(hBarang, CB_GETCURSEL, 0, 0);
+    if (sel >= 0) SendMessageA(hBarang, CB_GETLBTEXT, sel, (LPARAM)cur);
+    std::vector<std::string> barang;
+    if (!net_barang_list(barang)) return false;
+#if GM_IS_CLIENT
+    // v35: cache lokal client dibersihkan. Daftar barang client
+    // HANYA dari server; barang.txt lokal client (sisa lama)
+    // tidak boleh menghidupkan lagi barang yang dihapus server.
+    remove(data_path_write("barang.txt").c_str());
+    remove((std::string(g_exeDir) + "\\barang.txt").c_str());
+#endif
+    SendMessageA(hBarang, CB_RESETCONTENT, 0, 0);
+    SendMessageA(hBarang, CB_ADDSTRING, 0, (LPARAM)"Billing");
+    int nBarang = 0;
+    for (auto& b : barang) if (b != "Billing") { SendMessageA(hBarang, CB_ADDSTRING, 0, (LPARAM)b.c_str()); nBarang++; }
+    int idx = cur[0] ? (int)SendMessageA(hBarang, CB_FINDSTRINGEXACT, (WPARAM)-1, (LPARAM)cur) : CB_ERR;
+    SendMessageA(hBarang, CB_SETCURSEL, idx != CB_ERR ? idx : (nBarang > 0 ? 1 : 0), 0);
+    return true;
 }
 // v33.18: terapkan daftar pengecualian 1-game dari server (ganti daftar lokal
 // + simpan ke server-cache.txt biar tetap berlaku saat server mati).
@@ -7586,7 +10183,7 @@ static LRESULT CALLBACK UtangLoginDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LP
             std::string nm = nama; trim_str(nm);
             nm = utang_upper(nm); // v33.48: nama akun selalu huruf besar (login + cache offline + g_utangLogin)
             if (nm.empty() || !pw[0]) {
-                MessageBoxA(hwnd, "Isi nama + password akun kamu.", "Buku Utang", MB_OK | MB_ICONWARNING);
+                MessageBoxA(hwnd, "Isi nama + password akun kamu.", "Tagihan", MB_OK | MB_ICONWARNING);
                 break;
             }
             std::string reply;
@@ -7596,9 +10193,9 @@ static LRESULT CALLBACK UtangLoginDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LP
                 if (utang_logincache_check(nm, pw)) {
                     g_utangLogin = nm;
                     d->result = 1; d->done = true;
-                    MessageBoxA(hwnd, "Server mati — login offline. Utang yang ditulis masuk antrean dan terkirim otomatis begitu server nyala.", "Buku Utang", MB_OK | MB_ICONINFORMATION);
+                    MessageBoxA(hwnd, "Server mati — login offline. Utang yang ditulis masuk antrean dan terkirim otomatis begitu server nyala.", "Tagihan", MB_OK | MB_ICONINFORMATION);
                 } else {
-                    MessageBoxA(hwnd, "Server tidak terjangkau, dan akun ini belum pernah login di PC ini saat server nyala.", "Buku Utang", MB_OK | MB_ICONWARNING);
+                    MessageBoxA(hwnd, "Server tidak terjangkau, dan akun ini belum pernah login di PC ini saat server nyala.", "Tagihan", MB_OK | MB_ICONWARNING);
                 }
                 break;
             }
@@ -7608,9 +10205,9 @@ static LRESULT CALLBACK UtangLoginDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LP
                 d->result = 1; d->done = true;
             } else if (reply == "PENDING") {
                 // v33.30: akun sudah didaftarkan tapi belum disetujui operator.
-                MessageBoxA(hwnd, "Akun kamu masih menunggu persetujuan operator.", "Buku Utang", MB_OK | MB_ICONWARNING);
+                MessageBoxA(hwnd, "Akun kamu masih menunggu persetujuan operator.", "Tagihan", MB_OK | MB_ICONWARNING);
             } else {
-                MessageBoxA(hwnd, "Nama / password salah, atau akun tidak aktif.", "Buku Utang", MB_OK | MB_ICONWARNING);
+                MessageBoxA(hwnd, "Nama / password salah, atau akun tidak aktif.", "Tagihan", MB_OK | MB_ICONWARNING);
             }
         } else if (id == UT_LOGIN_REG) {
             // v33.30: buka dialog Daftar Akun (modal di atas dialog login).
@@ -8072,7 +10669,7 @@ static LRESULT CALLBACK BayarDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
             if (dig.size() > 9) dig = dig.substr(0, 9); // cegah overflow int
             long v = dig.empty() ? 0 : strtol(dig.c_str(), nullptr, 10);
             if (v <= 0) {
-                MessageBoxA(hwnd, "Masukkan jumlah bayar (lebih dari 0).", "Buku Utang", MB_OK | MB_ICONWARNING);
+                MessageBoxA(hwnd, "Masukkan jumlah bayar (lebih dari 0).", "Tagihan", MB_OK | MB_ICONWARNING);
                 SetWindowTextA(d->hEdit, "");
                 SetFocus(d->hEdit);
                 break;
@@ -8195,7 +10792,24 @@ static LRESULT CALLBACK TambahDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
         int id = LOWORD(wParam);
         int code = HIWORD(wParam);
         if (!d) break;
-        if ((id == TU_HARGA || id == TU_JUMLAH) && code == EN_CHANGE) {
+        if (id == TU_BARANG && code == CBN_DROPDOWN) {
+            // v33 (Plus): dropdown dibuka = baca ulang barang.txt +
+            // daftar lambang tagihan.txt (barang_load gabungan),
+            // barang baru (mis. Kopi) langsung tampil tanpa
+            // tutup dialog/restart. Pilihan sekarang dipertahankan.
+            char cur[64] = "";
+            int csel = (int)SendMessageA(d->hBarang, CB_GETCURSEL, 0, 0);
+            if (csel >= 0) SendMessageA(d->hBarang, CB_GETLBTEXT, csel, (LPARAM)cur);
+            barang_load();
+            SendMessageA(d->hBarang, CB_RESETCONTENT, 0, 0);
+            SendMessageA(d->hBarang, CB_ADDSTRING, 0, (LPARAM)"Billing");
+            {
+                BarangLock _lock;
+                for (auto& b : g_barang) if (b != "Billing") SendMessageA(d->hBarang, CB_ADDSTRING, 0, (LPARAM)b.c_str());
+            }
+            int idx = cur[0] ? (int)SendMessageA(d->hBarang, CB_FINDSTRINGEXACT, (WPARAM)-1, (LPARAM)cur) : CB_ERR;
+            SendMessageA(d->hBarang, CB_SETCURSEL, idx != CB_ERR ? idx : 0, 0);
+        } else if ((id == TU_HARGA || id == TU_JUMLAH) && code == EN_CHANGE) {
             char hb[32] = "", jb[16] = "";
             GetWindowTextA(d->hHarga, hb, sizeof(hb));
             GetWindowTextA(d->hJumlah, jb, sizeof(jb));
@@ -8215,7 +10829,7 @@ static LRESULT CALLBACK TambahDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
             std::string br = barang; trim_str(br);
             int h = atoi(hb), j = atoi(jb);
             if (nm.empty() || br.empty() || h <= 0) {
-                MessageBoxA(hwnd, "Isi nama, barang, dan harga (lebih dari 0).", "Buku Utang", MB_OK | MB_ICONWARNING);
+                MessageBoxA(hwnd, "Isi nama, barang, dan harga (lebih dari 0).", "Tagihan", MB_OK | MB_ICONWARNING);
                 break;
             }
             if (j < 1) j = 1;
@@ -8223,7 +10837,7 @@ static LRESULT CALLBACK TambahDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
             // ditambah dari dialog server ini tercatat dengan PC "Operator",
             // bukan nama PC server. Jalur client (UTANG_ADD) TIDAK berubah.
             if (!utang_add(nm, br, h, j, "Operator")) {
-                MessageBoxA(hwnd, "Gagal menambah utang.", "Buku Utang", MB_OK | MB_ICONWARNING);
+                MessageBoxA(hwnd, "Gagal menambah utang.", "Tagihan", MB_OK | MB_ICONWARNING);
                 break;
             }
             d->ok = true; d->done = true;
@@ -8361,7 +10975,7 @@ static LRESULT CALLBACK UtangDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
             std::string br = barang; trim_str(br);
             int h = atoi(hb), j = atoi(jb);
             if (nm.empty() || br.empty() || h <= 0) {
-                MessageBoxA(hwnd, "Isi nama, barang, dan harga (lebih dari 0).", "Buku Utang", MB_OK | MB_ICONWARNING);
+                MessageBoxA(hwnd, "Isi nama, barang, dan harga (lebih dari 0).", "Tagihan", MB_OK | MB_ICONWARNING);
                 break;
             }
             if (j < 1) j = 1;
@@ -8372,27 +10986,32 @@ static LRESULT CALLBACK UtangDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
                 // v33.47: server mati — simpan ke antrean offline, terkirim
                 // otomatis begitu server nyala (jangan tulis ulang).
                 if (utang_outbox_add(nm, br, h, j)) {
-                    MessageBoxA(hwnd, "Server mati — utang disimpan dulu ke antrean, otomatis terkirim begitu server nyala.\nJangan tulis ulang (biar tidak dobel).", "Buku Utang", MB_OK | MB_ICONINFORMATION);
+                    MessageBoxA(hwnd, "Server mati — utang disimpan dulu ke antrean, otomatis terkirim begitu server nyala.\nJangan tulis ulang (biar tidak dobel).", "Tagihan", MB_OK | MB_ICONINFORMATION);
                 } else {
-                    MessageBoxA(hwnd, "Gagal kirim utang dan gagal menyimpan antrean (server tidak terjangkau?).", "Buku Utang", MB_OK | MB_ICONWARNING);
+                    MessageBoxA(hwnd, "Gagal kirim utang dan gagal menyimpan antrean (server tidak terjangkau?).", "Tagihan", MB_OK | MB_ICONWARNING);
                 }
                 break;
             }
             // v33.47: server nyala — kirim juga antrean lama yang masih menunggu.
             utang_outbox_flush();
-            MessageBoxA(hwnd, "Utang tercatat. Ingat: begitu ditulis tidak bisa dihapus sendiri — cuma operator yang bisa hapus.", "Buku Utang", MB_OK | MB_ICONINFORMATION);
+            MessageBoxA(hwnd, "Utang tercatat. Ingat: begitu ditulis tidak bisa dihapus sendiri — cuma operator yang bisa hapus.", "Tagihan", MB_OK | MB_ICONINFORMATION);
             SetWindowTextA(d->hHarga, "");
             SetWindowTextA(d->hJumlah, "1");
             SetWindowTextA(d->hTotal, format_rp(0).c_str());
             // muat ulang daftar utang saya
             std::vector<UtangEntry> rows;
             if (net_utang_list(nm, rows)) { d->rows = rows; utang_fill_list(d); }
+        } else if (id == UT_BARANG && code == CBN_DROPDOWN) {
+            // v33 (Plus): dropdown dibuka = ambil daftar barang
+            // terbaru dari server dulu (Kopi baru langsung tampil).
+            client_barang_refresh(d->hBarang);
         } else if (id == UT_RELOAD) {
             char nama[64] = "";
             GetWindowTextA(d->hName, nama, sizeof(nama));
+            client_barang_refresh(d->hBarang); // v33 (Plus)
             std::vector<UtangEntry> rows;
             if (net_utang_list(nama, rows)) { d->rows = rows; utang_fill_list(d); }
-            else MessageBoxA(hwnd, "Server tidak terjangkau.", "Buku Utang", MB_OK | MB_ICONWARNING);
+            else MessageBoxA(hwnd, "Server tidak terjangkau.", "Tagihan", MB_OK | MB_ICONWARNING);
         } else if (id == UT_LOGOUT) {
             g_utangLogin.clear();
             d->done = true; // tutup; buka lagi = login ulang
@@ -8428,8 +11047,8 @@ static LRESULT CALLBACK UtangDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
             // v33.28: baris yang dipilih = SATU ITEM; dispIdx memetakan
             // baris tampil -> indeks d->rows (filter bisa menyembunyikan baris).
             int sel = ListView_GetNextItem(d->hList, -1, LVNI_SELECTED);
-            if (sel < 0 || sel >= (int)d->dispIdx.size()) { MessageBoxA(hwnd, "Pilih dulu utang yang mau diubah.", "Buku Utang", MB_OK | MB_ICONWARNING); break; }
-            if (d->dispIdx[sel] < 0) { MessageBoxA(hwnd, "Pilih dulu utang yang mau diubah.", "Buku Utang", MB_OK | MB_ICONWARNING); break; } // v33.48: baris subtotal bukan item
+            if (sel < 0 || sel >= (int)d->dispIdx.size()) { MessageBoxA(hwnd, "Pilih dulu utang yang mau diubah.", "Tagihan", MB_OK | MB_ICONWARNING); break; }
+            if (d->dispIdx[sel] < 0) { MessageBoxA(hwnd, "Pilih dulu utang yang mau diubah.", "Tagihan", MB_OK | MB_ICONWARNING); break; } // v33.48: baris subtotal bukan item
             if (!pw_prompt(hwnd)) break;
             UtangEntry e = d->rows[d->dispIdx[sel]];
             int ridx = d->dispIdx[sel];
@@ -8440,7 +11059,7 @@ static LRESULT CALLBACK UtangDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
                 char cb[192];
                 snprintf(cb, sizeof(cb), "Hapus utang %s — %s Rp %d? (tidak bisa dibatalkan)",
                          e.nama.c_str(), e.barang.c_str(), e.harga);
-                if (MessageBoxA(hwnd, cb, "Buku Utang", MB_YESNO | MB_ICONQUESTION) != IDYES) break;
+                if (MessageBoxA(hwnd, cb, "Tagihan", MB_YESNO | MB_ICONQUESTION) != IDYES) break;
                 ok = utang_del(ridx);
             } else { // UT_SRV_DELALL: hapus SEMUA utang orang dari baris ini
                 std::string gkey = utang_nama_key(e.nama);
@@ -8449,7 +11068,7 @@ static LRESULT CALLBACK UtangDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
                 char cb[192];
                 snprintf(cb, sizeof(cb), "Hapus SEMUA utang %s (%d tagihan)? (tidak bisa dibatalkan)",
                          e.nama.c_str(), gcount);
-                if (MessageBoxA(hwnd, cb, "Buku Utang", MB_YESNO | MB_ICONQUESTION) != IDYES) break;
+                if (MessageBoxA(hwnd, cb, "Tagihan", MB_YESNO | MB_ICONQUESTION) != IDYES) break;
                 ok = utang_del_nama(gkey);
             }
             if (ok) {
@@ -8463,13 +11082,13 @@ static LRESULT CALLBACK UtangDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
             // v33.28: bayar sebagian PER-ITEM — hanya ke entri yang dipilih.
             // Sama seperti Lunas/Hapus, aksi ini di belakang password (pw_prompt).
             int sel = ListView_GetNextItem(d->hList, -1, LVNI_SELECTED);
-            if (sel < 0 || sel >= (int)d->dispIdx.size()) { MessageBoxA(hwnd, "Pilih dulu utang yang mau dibayar.", "Buku Utang", MB_OK | MB_ICONWARNING); break; }
-            if (d->dispIdx[sel] < 0) { MessageBoxA(hwnd, "Pilih dulu utang yang mau dibayar.", "Buku Utang", MB_OK | MB_ICONWARNING); break; } // v33.48: baris subtotal bukan item
+            if (sel < 0 || sel >= (int)d->dispIdx.size()) { MessageBoxA(hwnd, "Pilih dulu utang yang mau dibayar.", "Tagihan", MB_OK | MB_ICONWARNING); break; }
+            if (d->dispIdx[sel] < 0) { MessageBoxA(hwnd, "Pilih dulu utang yang mau dibayar.", "Tagihan", MB_OK | MB_ICONWARNING); break; } // v33.48: baris subtotal bukan item
             if (!pw_prompt(hwnd)) break;
             UtangEntry e = d->rows[d->dispIdx[sel]];
             int ridx = d->dispIdx[sel];
             int sisa = utang_sisa(e);
-            if (e.status != "BELUM" || sisa <= 0) { MessageBoxA(hwnd, "Utang ini sudah lunas.", "Buku Utang", MB_OK | MB_ICONINFORMATION); break; }
+            if (e.status != "BELUM" || sisa <= 0) { MessageBoxA(hwnd, "Utang ini sudah lunas.", "Tagihan", MB_OK | MB_ICONINFORMATION); break; }
             char nm[128];
             snprintf(nm, sizeof(nm), "%s — %s", e.nama.c_str(), e.barang.c_str());
             int bayar = bayar_prompt(hwnd, nm, sisa);
@@ -8597,7 +11216,7 @@ static void utang_dialog(HWND parent) {
     int y = pr.top + ((pr.bottom - pr.top) - h) / 2;
     UtangDlg dlg;
     g_utdlg = &dlg;
-    HWND hwnd = CreateWindowA("GameMenuUtangDlg", "Buku Utang",
+    HWND hwnd = CreateWindowA("GameMenuUtangDlg", "Tagihan",
         WS_POPUP | WS_CAPTION | WS_SYSMENU,
         x, y, w, h, parent, NULL, GetModuleHandleA(NULL), NULL);
     if (!hwnd) { g_utdlg = nullptr; return; }
@@ -8635,6 +11254,8 @@ static void utang_dialog(HWND parent) {
     // v33.1: "Billing" selalu ada di dropdown (paling atas), walau tidak ada
     // di barang.txt — client pilih ini buat catat sewa PC sebagai utang biasa
     // (barang="Billing", isi Harga seperti item lain).
+    // v33 (Plus): isi dari daftar yang baru diambil; kalau server
+    // tidak terjangkau minimal Billing tetap ada.
     SendMessageA(dlg.hBarang, CB_ADDSTRING, 0, (LPARAM)"Billing");
     int nBarang = 0;
     for (auto& b : barang) if (b != "Billing") { SendMessageA(dlg.hBarang, CB_ADDSTRING, 0, (LPARAM)b.c_str()); nBarang++; }
@@ -8801,7 +11422,8 @@ static bool barang_rename(const std::string& oldName, const std::string& newName
     if (nm.empty()) return false;
     for (auto& b : g_barang) if (b == nm) return false; // nama baru sudah ada
     for (auto& b : g_barang) {
-        if (b == oldName) { b = nm; barang_save_locked(); return true; }
+        if (b == oldName) { b = nm; barang_save_locked();
+            tagihan_lambang_ubah(oldName, nm); return true; }
     }
     return false;
 }
@@ -9247,7 +11869,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 WS_VISIBLE | WS_CHILD | BS_OWNERDRAW, 1000, 600, 100, 20, hwnd, (HMENU)ID_QUEUE, NULL, NULL);
             SendMessageA(hQueue, WM_SETFONT, (WPARAM)bf, TRUE);
         noerase_ctl(hQueue); // v6: tombol tanpa erase putih
-            hUtang = CreateWindowA("BUTTON", "Buku Utang",
+            hUtang = CreateWindowA("BUTTON", "Tagihan",
                 WS_VISIBLE | WS_CHILD | BS_OWNERDRAW, 1000, 600, 100, 20, hwnd, (HMENU)ID_UTANG, NULL, NULL);
             SendMessageA(hUtang, WM_SETFONT, (WPARAM)bf, TRUE);
         noerase_ctl(hUtang); // v6: tombol tanpa erase putih
@@ -9318,7 +11940,15 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
     case WM_COMMAND: {
         int id = LOWORD(wParam);
         int code = HIWORD(wParam);
-        if (id == ID_CAT && code == CBN_SELCHANGE) {
+        if (id == ID_CAT && code == CBN_DROPDOWN) {
+            // v33 (Plus): dropdown dibuka = daftar kategori segar.
+            // Server baca kategori.txt lagi; client ambil dari
+            // server (bukan file lokal kosong). Tanpa restart.
+#if GM_IS_CLIENT
+            net_kategori_fetch();
+#endif
+            fill_categories();
+        } else if (id == ID_CAT && code == CBN_SELCHANGE) {
             char buf[128];
             int sel = (int)SendMessageA(hCat, CB_GETCURSEL, 0, 0);
             SendMessageA(hCat, CB_GETLBTEXT, sel, (LPARAM)buf);
@@ -9383,6 +12013,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             // tombol Pengaturan: kalau password sudah diatur, minta dulu
             if (pw_prompt(hwnd) && settings_dialog(hwnd)) {
 #endif
+                fill_categories(); refilter(); // v33 (Plus) kategori/barang baru langsung tampil
                 // sinkronkan slider di bar bawah + skin
                 SendMessageA(hZoom, TBM_SETPOS, TRUE, g_zoom);
                 SendMessageA(hSkin, CB_SETCURSEL, g_skin, 0);
@@ -9535,6 +12166,11 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         if (pos > maxPos) pos = maxPos;
         if (pos != g_scroll) {
             g_scroll = pos; SetScrollPos(hwnd, SB_VERT, pos, TRUE);
+            // v21: isi grid berubah posisi -> frame cache lama TIDAK valid.
+            // Tanpa ini on_paint jalur cache (>50% client, frameDirty=0)
+            // mem-blit frame lama dan return: di-scroll diam saja, tile
+            // dobel/berbayang (video Ade 14 Des 00:16).
+            g_frameDirty = true;
             // cuma area grid yang digambar ulang: bar atas/bawah diam, tidak kedip
             RECT gr = {0, TOP_H, rc.right, grid_bottom(rc)};
             InvalidateRect(hwnd, &gr, FALSE);
@@ -9543,7 +12179,13 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
     }
     case WM_MOUSEWHEEL: {
         int delta = (short)HIWORD(wParam);
-        int pos = g_scroll - delta / 120 * 40;
+        // v21: akumulasi delta kecil (wheel resolusi tinggi/touchpad
+        // mengirim delta <120; delta/120 lama = 0 terus, tidak scroll).
+        static int s_wheelAcc = 0;
+        s_wheelAcc += delta;
+        int steps = s_wheelAcc / 120;
+        s_wheelAcc -= steps * 120;
+        int pos = g_scroll - steps * 40;
         RECT rc; GetClientRect(hwnd, &rc);
         int areaH = grid_bottom(rc) - (TOP_H + 8);
         int maxPos = grid_h() - areaH;
@@ -9552,7 +12194,34 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         if (pos > maxPos) pos = maxPos;
         if (pos != g_scroll) {
             g_scroll = pos; SetScrollPos(hwnd, SB_VERT, pos, TRUE);
+            g_frameDirty = true; // v21: frame cache lama tidak valid (lihat WM_VSCROLL)
             // cuma area grid yang digambar ulang: bar atas/bawah diam, tidak kedip
+            RECT gr = {0, TOP_H, rc.right, grid_bottom(rc)};
+            InvalidateRect(hwnd, &gr, FALSE);
+        }
+        break;
+    }
+    case WM_KEYDOWN: {
+        // v21: PageUp/PageDown/Home/End/panah buat scroll grid.
+        RECT rc; GetClientRect(hwnd, &rc);
+        int areaH = grid_bottom(rc) - (TOP_H + 8);
+        int pos = g_scroll;
+        switch (wParam) {
+        case VK_PRIOR: pos -= areaH; break;
+        case VK_NEXT:  pos += areaH; break;
+        case VK_HOME:  pos = 0; break;
+        case VK_END:   pos = grid_h(); break;
+        case VK_UP:    pos -= 40; break;
+        case VK_DOWN:  pos += 40; break;
+        default: return DefWindowProcA(hwnd, msg, wParam, lParam);
+        }
+        int maxPos = grid_h() - areaH;
+        if (maxPos < 0) maxPos = 0;
+        if (pos < 0) pos = 0;
+        if (pos > maxPos) pos = maxPos;
+        if (pos != g_scroll) {
+            g_scroll = pos; SetScrollPos(hwnd, SB_VERT, pos, TRUE);
+            g_frameDirty = true;
             RECT gr = {0, TOP_H, rc.right, grid_bottom(rc)};
             InvalidateRect(hwnd, &gr, FALSE);
         }
@@ -9751,7 +12420,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         // kalau dikunci (tutup=0), tombol X / Alt+F4 / tutup dari taskbar ditolak;
         // v31: tutup programatik (g_forceClose, auto-close sesudah game dibuka)
         // melewati kunci — kunci hanya memblokir user, bukan program.
-        if (!g_canClose && !g_forceClose) {
+        if (!can_close_effective() && !g_forceClose) {
             MessageBoxA(hwnd, "GameMenu dikunci, tidak bisa ditutup.\nBuka Pengaturan (butuh password) buat izinkan penutupan.",
                 "GameMenu", MB_OK | MB_ICONINFORMATION);
             return 0;
@@ -9922,6 +12591,18 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
     ChatGabungStart(hInst, GM_IS_SERVER ? 1 : 0);
     MSG m;
     while (GetMessageA(&m, NULL, 0, 0)) {
+        // v21: WM_MOUSEWHEEL dikirim Windows ke jendela FOKUS, bukan
+        // yang di bawah kursor. Kalau fokus lagi di kotak Cari Game /
+        // combobox kategori / tombol bawah, wheel tidak pernah sampai
+        // WndProc -> grid diam saja pas di-scroll. Teruskan ke jendela
+        // utama, kecuali kontrol yang scroll sendiri.
+        if (m.message == WM_MOUSEWHEEL && m.hwnd && m.hwnd != hwnd && IsChild(hwnd, m.hwnd)) {
+            char cls[64] = ""; GetClassNameA(m.hwnd, cls, sizeof(cls));
+            bool own = (_stricmp(cls, "ListBox") == 0);
+            if (!own && _stricmp(cls, "Edit") == 0)
+                own = (GetWindowLongA(m.hwnd, GWL_STYLE) & ES_MULTILINE) != 0;
+            if (!own) { SendMessageA(hwnd, WM_MOUSEWHEEL, m.wParam, m.lParam); continue; }
+        }
         TranslateMessage(&m);
         DispatchMessageA(&m);
     }

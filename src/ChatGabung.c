@@ -104,7 +104,7 @@
  *    v7: mode.txt PINDAH ke folder exe (C:\Chat-JinkNet\mode.txt,
  *    folder yang sama dengan ChatClient.exe — aman dari Deep Freeze)
  *    dan isinya BUKAN lagi "server", melainkan NAMA KOMPUTER server
- *    (mis. PC-SERVER). Tiap instance membandingkan isi file itu
+ *    (mis. NAMA-PC-SERVER). Tiap instance membandingkan isi file itu
  *    (trim + case-insensitive) dengan nama komputernya sendiri: cocok =
  *    SERVER, tidak cocok / file tidak ada = CLIENT. Karena folder exe
  *    dipakai bersama semua PC, file mode.txt yang sama dibaca semua
@@ -114,7 +114,7 @@
  *    lastPc, NO_PROXY, "[PC xx] " — TIDAK BERUBAH.
  *  - VERSI 8 (2 Des 2026, malam): DUA PERUBAHAN — argumen "server" +
  *    log diagnosis MODE. mode.txt ternyata rapuh di lapangan (server
- *    tetap CLIENT walau mode.txt sudah berisi PC-SERVER — entah
+ *    tetap CLIENT walau mode.txt sudah berisi NAMA-PC-SERVER — entah
  *    ada karakter tersembunyi, atau nama komputer yang terbaca berbeda).
  *    v8: (1) jalankan exe dengan argumen "server"
  *    (ChatClient.exe server) = SERVER langsung, tanpa peduli mode.txt;
@@ -138,7 +138,7 @@
  *    Server tetap silent tanpa jendela, jalan dari Jalanin-Server.bat
  *    (tanpa loop .bat). Routing, pop-up, inbox, offset — TIDAK BERUBAH.
  *  - VERSI 10 (3 Des 2026, siang): v9 jalan tapi balasan Ade tetap
- *    tidak masuk; log nunjukin lastPc=PC-01 (PC mati) + offset diam di
+ *    tidak masuk; log nunjukin lastPc=PC-09 (PC mati) + offset diam di
  *    994626123 walau poll sukses terus (kosong=0). v10: (1) reply LAMA
  *    (catch-up/bootstrap) TIDAK BOLEH lagi membajak lastPc — cuma reply
  *    segar yang mencatat PC terakhir, supaya pesan tidak nyasar ke PC
@@ -173,8 +173,8 @@
  *    file inbox yang dibaca) supaya ketahuan kalau client baca file
  *    yang salah. TIDAK ada perubahan perilaku, cuma log.
  *  - VERSI 13 (4 Des 2026): v12 SERVER terbukti kirim (log: 6x INBOX
- *    reply/biasa -> PC-01 jam 13:51-13:56, lastPc=PC-01) tapi jendela
- *    PC-01 tetap kosong; log 13:59 dan log 14:06 tidak mungkin file
+ *    reply/biasa -> PC-09 jam 13:51-13:56, lastPc=PC-09) tapi jendela
+ *    PC-09 tetap kosong; log 13:59 dan log 14:06 tidak mungkin file
  *    yang sama (baris yang terbukti ada di satu view hilang di view
  *    lain) dan inbox shared tetap 669 byte — artinya program jalan
  *    dari DUA folder berbeda: server yang hidup nulis inbox ke folder
@@ -520,10 +520,17 @@ static long long g_inboxOwnOff = 0;
 static long long g_inboxSemuaOff = 0;
 
 /* --- v14: alamat server inbox HTTP + byte HTTP terakhir (buat CLIENT HB).
- * g_httpHost dibaca dari server.txt (default 192.168.1.2); port selalu
- * 18900. g_httpOwnLast/g_httpSemuaLast = byte respons HTTP terakhir
+ * g_httpHost dibaca dari server.txt (default 192.168.1.2).
+ * v15: port inbox bisa diatur lewat inbox-port.txt di sebelah exe
+ * (angka 1-65535, default 18900), dibaca SEKALI saat worker start
+ * (ReadInboxPort di PollThread) ke g_httpInboxPort. Port yang tertulis
+ * di server.txt ("ip:port") DIABAIKAN — inbox-port.txt adalah
+ * satu-satunya sumber port, supaya server bind dan client connect
+ * selalu memakai angka yang sama dari file yang sama.
+ * g_httpOwnLast/g_httpSemuaLast = byte respons HTTP terakhir
  * (-1 = belum pernah / gagal). --- */
-#define HTTP_INBOX_PORT 18900
+#define HTTP_INBOX_PORT_DEFAULT 18900
+static int g_httpInboxPort = HTTP_INBOX_PORT_DEFAULT;
 static wchar_t g_httpHost[128] = L"192.168.1.2";
 static long g_httpOwnLast = -1;
 static long g_httpSemuaLast = -1;
@@ -803,7 +810,7 @@ static void InitPcTag(void) {
 
 /* Mode SERVER/CLIENT (v7): baca mode.txt dari FOLDER EXE (folder yang
  * sama dengan ChatClient.exe, mis. C:\Chat-JinkNet\mode.txt).
- * Isinya NAMA KOMPUTER server (mis. PC-SERVER), di-trim +
+ * Isinya NAMA KOMPUTER server (mis. NAMA-PC-SERVER), di-trim +
  * dibandingkan case-insensitive dengan nama komputer mesin ini
  * (GetComputerNameW). Cocok = SERVER (satu-satunya poller getUpdates).
  * Tidak cocok / file tidak ada / kosong = CLIENT (baca inbox file,
@@ -894,6 +901,40 @@ static int HasServerArg(LPWSTR cmd) {
     return 0;
 }
 
+/* v15: token/chat id teracak di telegram.txt. Baris boleh berbentuk
+ * "ENC1:<hex>" = byte asli di-XOR key tetap "GameMenuPlus" (berulang),
+ * lalu ditulis hex (huruf besar/kecil boleh). Decode di tempat SEBELUM
+ * validasi TokenValid/ChatIdValid; baris plain (tanpa awalan ENC1:)
+ * dibiarkan apa adanya, jadi telegram.txt lama tetap jalan.
+ * Ini pengacakan supaya token tidak terbaca sekilas di file, BUKAN
+ * enkripsi kuat (key-nya tetap dan ada di exe).
+ * ENC1 yang rusak (hex ganjil / bukan hex / kosong) dikosongkan supaya
+ * validasi gagal, bukan lolos sebagai token palsu berawalan ENC1:. */
+static void DecodeEnc1InPlace(char *s) {
+    static const char key[] = "GameMenuPlus";
+    const char *hex;
+    int hexLen, i, outLen;
+    if (!s || _strnicmp(s, "ENC1:", 5) != 0) return; /* plain: biarkan */
+    hex = s + 5;
+    hexLen = (int)strlen(hex);
+    if (hexLen == 0 || (hexLen % 2) != 0) { s[0] = '\0'; return; }
+    outLen = hexLen / 2;
+    for (i = 0; i < outLen; i++) {
+        int v[2], k;
+        for (k = 0; k < 2; k++) {
+            char c = hex[i * 2 + k];
+            if (c >= '0' && c <= '9') v[k] = c - '0';
+            else if (c >= 'a' && c <= 'f') v[k] = c - 'a' + 10;
+            else if (c >= 'A' && c <= 'F') v[k] = c - 'A' + 10;
+            else { s[0] = '\0'; return; }
+        }
+        /* tulis ke s[i]: i selalu < posisi hex yang dibaca, aman */
+        s[i] = (char)(((v[0] << 4) | v[1]) ^
+                      (unsigned char)key[i % (int)(sizeof(key) - 1)]);
+    }
+    s[outLen] = '\0';
+}
+
 /* Baca telegram.txt / nama-operator.txt / nama-pc.txt. Kirim snapshot ke UI
  * hanya kalau ada perubahan. */
 static void ReadConfig(void) {
@@ -916,10 +957,15 @@ static void ReadConfig(void) {
 
     BuildPath(L"telegram.txt", path);
     if (ReadTextFileW(path, buf, sizeof(buf))) {
+        /* v15: baris 1 token + baris 2 chat id, masing-masing boleh
+         * plain atau ENC1:<hex XOR "GameMenuPlus">; decode dulu,
+         * baru validasi di bawah. */
         GetLine(buf, 0, line, sizeof(line));
-        strcpy(tokNew, line);
+        DecodeEnc1InPlace(line);
+        snprintf(tokNew, sizeof(tokNew), "%s", line);
         GetLine(buf, 1, line, sizeof(line));
-        strcpy(idNew, line);
+        DecodeEnc1InPlace(line);
+        snprintf(idNew, sizeof(idNew), "%s", line);
     }
     cfgNew = TokenValid(tokNew) && ChatIdValid(idNew);
 
@@ -946,11 +992,58 @@ static void ReadConfig(void) {
     }
 }
 
+/* v15: port inbox HTTP dari inbox-port.txt di sebelah exe.
+ * Isi: satu angka 1-65535 (baris kosong / komentar ';'/'#' dilewati).
+ * File tidak ada / isi tidak valid = default 18900.
+ * Dibaca SEKALI saat worker start (PollThread, server maupun client)
+ * ke g_httpInboxPort; ganti port = restart program. Server bind dan
+ * client WinHttpConnect sama-sama memakai g_httpInboxPort ini, jadi
+ * inbox-port.txt di server dan di client harus berisi angka sama. */
+static void ReadInboxPort(void) {
+    wchar_t path[MAX_PATH];
+    char buf[512];
+    g_httpInboxPort = HTTP_INBOX_PORT_DEFAULT;
+    BuildPath(L"inbox-port.txt", path);
+    if (ReadTextFileW(path, buf, sizeof(buf))) {
+        char *p = buf;
+        while (*p) {
+            char line[128];
+            char *e = p;
+            int len, a, b;
+            while (*e && *e != '\n' && *e != '\r') e++;
+            len = (int)(e - p);
+            if (len > (int)sizeof(line) - 1) len = (int)sizeof(line) - 1;
+            memcpy(line, p, (size_t)len);
+            line[len] = '\0';
+            a = 0;
+            while (a < len && isspace((unsigned char)line[a])) a++;
+            b = len - 1;
+            while (b >= a && isspace((unsigned char)line[b])) b--;
+            if (a <= b && line[a] != ';' && line[a] != '#') {
+                char *end = NULL;
+                long v;
+                line[b + 1] = '\0';
+                v = strtol(line + a, &end, 10);
+                if (end && *end == '\0' && v >= 1 && v <= 65535)
+                    g_httpInboxPort = (int)v;
+                break; /* baris isi pertama yang menentukan */
+            }
+            p = e;
+            while (*p == '\n' || *p == '\r') p++;
+        }
+    }
+    LogDiag("HTTP inbox port: %d (inbox-port.txt, default %d)",
+            g_httpInboxPort, HTTP_INBOX_PORT_DEFAULT);
+}
+
 /* v14: alamat server inbox HTTP (server.txt di sebelah exe).
  * Baris pertama bukan-komentar (';' = komentar, seperti nama-pc.txt)
  * dan bukan-kosong; isinya IP atau hostname. Default 192.168.1.2.
- * Port selalu HTTP_INBOX_PORT (18900); kalau tertulis "ip:port",
- * port-nya dibuang. Dibaca sekali saat worker start (CLIENT). */
+ * v15: port TIDAK diambil dari sini — kalau tertulis "ip:port",
+ * bagian ":port" dibuang/diabaikan; port yang dipakai selalu dari
+ * inbox-port.txt (g_httpInboxPort, default 18900), supaya tidak ada
+ * dua sumber port yang bisa beda antara server dan client.
+ * Dibaca sekali saat worker start (CLIENT). */
 static void ReadServerAddr(void) {
     wchar_t path[MAX_PATH];
     char buf[512], line[256];
@@ -1456,7 +1549,8 @@ done:
 }
 
 /* v14: HTTP GET ke server inbox lokal (plain HTTP, bukan HTTPS).
- * host = IP/hostname (port selalu HTTP_INBOX_PORT). Mengembalikan body
+ * host = IP/hostname, port = g_httpInboxPort (inbox-port.txt,
+ * default 18900). Mengembalikan body
  * (malloc, caller free) + panjangnya di *outLen + offset awal body di
  * *outStart (dari header X-Start-Offset; kalau tidak ada, = reqOff).
  * NULL = gagal (tidak terjangkau / status bukan 200 / body tidak lengkap).
@@ -1478,7 +1572,7 @@ static char *HttpGetLocal(const wchar_t *host, const wchar_t *objPath,
     if (!hSession) return NULL;
     WinHttpSetTimeouts(hSession, 5000, 5000, 10000, 10000);
 
-    hConn = WinHttpConnect(hSession, host, HTTP_INBOX_PORT, 0);
+    hConn = WinHttpConnect(hSession, host, (INTERNET_PORT)g_httpInboxPort, 0);
     if (!hConn) goto done;
 
     /* tanpa WINHTTP_FLAG_SECURE: plain HTTP ke server lokal */
@@ -1981,9 +2075,9 @@ static DWORD WINAPI HttpInboxThread(LPVOID lp) {
         ZeroMemory(&addr, sizeof(addr));
         addr.sin_family = AF_INET;
         addr.sin_addr.s_addr = htonl(INADDR_ANY);
-        addr.sin_port = htons(HTTP_INBOX_PORT);
+        addr.sin_port = htons((unsigned short)g_httpInboxPort);
         if (bind(ls, (struct sockaddr *)&addr, sizeof(addr)) == SOCKET_ERROR) {
-            LogDiag("HTTP inbox server: bind port %d GAGAL (%d)", HTTP_INBOX_PORT, WSAGetLastError());
+            LogDiag("HTTP inbox server: bind port %d GAGAL (%d)", g_httpInboxPort, WSAGetLastError());
             closesocket(ls);
             WSACleanup();
             return 1;
@@ -1995,7 +2089,7 @@ static DWORD WINAPI HttpInboxThread(LPVOID lp) {
             return 1;
         }
     }
-    LogDiag("HTTP inbox server: port %d", HTTP_INBOX_PORT);
+    LogDiag("HTTP inbox server: port %d", g_httpInboxPort);
     for (;;) {
         SOCKET cs = accept(ls, NULL, NULL);
         if (cs == INVALID_SOCKET) {
@@ -2150,7 +2244,7 @@ static void ProcessUpdates(const char *json) {
                                  * SEGAR. Reply lama (catch-up/bootstrap)
                                  * tidak boleh membajak lastPc ke PC yang
                                  * sudah tidak aktif — itu yang bikin pesan
-                                 * nyasar ke PC-01 yang mati (3 Des). */
+                                 * nyasar ke PC-09 yang mati (3 Des). */
                                 if (!isOld)
                                     RecordLastPc(target, LASTPC_REPLY);
                                 if (isOld) {
@@ -2304,7 +2398,7 @@ static void SaveInboxRead(void) {
 }
 
 /* v14: baca baris baru dari inbox SERVER lewat HTTP GET
- * http://<server>:18900/inbox?pc=<TAG>&off=<N> (bukan file share).
+ * http://<server>:<inbox-port>/inbox?pc=<TAG>&off=<N> (bukan file share).
  * *pOff = byte offset tersimpan (in/out). Base body = X-Start-Offset
  * dari server (kalau off > ukuran file, server kirim seluruh file
  * dari byte 0 dan base = 0). Parsing baris + filter 60 menit +
@@ -2329,7 +2423,7 @@ static int InboxPollOne(const wchar_t *tag, long long *pOff) {
          * (sekali per episode gagal; reset begitu sukses lagi). */
         if (!httpFailLogged) {
             WideToUtf8(g_httpHost, hostUtf8, sizeof(hostUtf8));
-            LogDiag("INBOX BACA GAGAL: HTTP %s:18900 tidak terjangkau", hostUtf8);
+            LogDiag("INBOX BACA GAGAL: HTTP %s:%d tidak terjangkau", hostUtf8, g_httpInboxPort);
             httpFailLogged = 1;
         }
         if (isSemua) g_httpSemuaLast = -1; else g_httpOwnLast = -1;
@@ -2341,8 +2435,8 @@ static int InboxPollOne(const wchar_t *tag, long long *pOff) {
     /* URL lengkap buat log INBOX POLL (format v12, %s = URL, size = byte). */
     WideToUtf8(tag, tagUtf8, sizeof(tagUtf8));
     WideToUtf8(g_httpHost, hostUtf8, sizeof(hostUtf8));
-    snprintf(urlUtf8, sizeof(urlUtf8), "http://%s:18900/inbox?pc=%s&off=%lld",
-             hostUtf8, tagUtf8, reqOff);
+    snprintf(urlUtf8, sizeof(urlUtf8), "http://%s:%d/inbox?pc=%s&off=%lld",
+             hostUtf8, g_httpInboxPort, tagUtf8, reqOff);
 
     if (n == 0) { /* tidak ada yang baru (atau file kosong) */
         *pOff = startOff; /* ikut reset server kalau off > ukuran file */
@@ -3032,10 +3126,11 @@ static long long UtangSisa(UtangRow *r) {
 
 static void UtangReplyBantuan(UtangReply *rep) {
     UtangReplyAdd(rep,
-        "Perintah Buku Utang:\n"
+        "Perintah Tagihan:\n"
         "/utang — daftar utang belum lunas\n"
         "/utang semua — termasuk yang sudah lunas\n"
         "/utang &lt;nama&gt; — utang satu orang, contoh: /utang budi\n"
+        "/utang nama &lt;nama&gt; — sama, buat nama yang sama kata perintah (mis. /utang nama Lunas)\n"
         "/utang tambah &lt;nama&gt; | &lt;barang&gt; | &lt;harga&gt; | &lt;jumlah&gt;\n"
         "  contoh: /utang tambah Budi | Indomie | 5000 | 2\n"
         "  bentuk sederhana: /utang tambah Budi Indomie 5000 2\n"
@@ -3045,7 +3140,13 @@ static void UtangReplyBantuan(UtangReply *rep) {
         "/utang hapus &lt;id&gt; — hapus entri\n"
         "/utang hapus nama &lt;nama&gt; — hapus SEMUA utang nama itu\n"
         "  contoh: /utang hapus nama Budi Santoso\n"
-        "id = nomor # di daftar /utang.");
+        "/utang bantuan — daftar perintah ini\n"
+        "id = nomor # di daftar /utang.\n"
+        "\nPerintah chat:\n"
+        "/semua &lt;pesan&gt; — pop-up pengumuman ke semua PC\n"
+        "  contoh: /semua Warnet tutup jam 22.00\n"
+        "Reply pesan [PC-xx] — kirim pesan ke PC itu saja\n"
+        "Pesan biasa — kirim ke PC terakhir yang chat/panggil");
 }
 
 /* v14.10: mapping IP -> nama PC dari pc-nama.txt (folder yang sama
@@ -3101,7 +3202,205 @@ static const char *UtangPcDisplay(const PcNama *map, int nMap, const char *pc) {
     return pc;
 }
 
-/* daftar utang; mode: 0=belum saja, 1=semua, 2=filter nama */
+/* v15: format Tagihan opsi 3 final + config tagihan.txt di sebelah exe.
+ * Dibaca SEGAR tiap daftar ditampilkan (TagihanLoadCfg dipanggil dari
+ * UtangDoList), jadi Ade bisa edit tanpa restart:
+ *   format=detail|ringkas      (default detail; nilai lain = detail)
+ *   lambang_barang=1|0         (default 1; 0 = entri tanpa emoji barang)
+ *   lambang_tanggal=1|0        (default 1; 0 = jam tanpa emoji kalender)
+ *   lambang_pc=1|0             (default 1; 0 = PC tanpa emoji monitor)
+ *   emoji_orang=emoji          (default orang; kosong = tanpa ikon)
+ *   emoji_tanggal=emoji        (default kalender; kosong = tanpa ikon)
+ *   emoji_pc=emoji             (default komputer; kosong = tanpa ikon)
+ *   emoji_barang_lain=emoji    (default paket, buat barang yang tidak
+ *                               ada di daftar lambang; kosong = tanpa)
+ *   NamaBarang=emoji           (baris lambang per barang, UTF-8;
+ *                               default Billing=🕐, Jajanan=🍿, Es=🧊,
+ *                               barang lain 📦; baris config menimpa
+ *                               default nama yang sama, nilai kosong =
+ *                               barang itu tanpa lambang)
+ * Baris kosong dan komentar ';'/'#' dilewati. Nama barang dicocokkan
+ * persis (tidak peka huruf besar/kecil); kalau tidak ada yang persis,
+ * nama config terpanjang yang jadi awalan barang + spasi/'-' dipakai
+ * (mis. "Es Teh" ikut lambang "Es").
+ * /utang (mode 0): format=ringkas -> format ringkas v14, selain itu
+ * detail opsi 3. /utang semua (mode 1) dan /utang <nama> (mode 2)
+ * SELALU detail opsi 3, format=ringkas tidak berlaku di sana
+ * (lambang_* tetap berlaku). Perintahnya tetap /utang. */
+#define TAGIHAN_LAMBANG_MAX 128
+typedef struct {
+    char nama[128];
+    char lambang[64];   /* emoji UTF-8, boleh kosong */
+} TagihanLambang;
+
+typedef struct {
+    int ringkas;        /* format=ringkas */
+    int lambangBarang;
+    int lambangTanggal;
+    int lambangPc;
+    char emojiOrang[64];        /* UTF-8, boleh kosong = tanpa ikon */
+    char emojiTanggal[64];
+    char emojiPc[64];
+    char emojiBarangLain[64];
+    TagihanLambang lambang[TAGIHAN_LAMBANG_MAX];
+    int nLambang;
+} TagihanCfg;
+
+static void TagihanSetLambang(TagihanCfg *cfg, const char *nama,
+                              const char *lambang) {
+    int i;
+    for (i = 0; i < cfg->nLambang; i++) {
+        if (UtangEqI(cfg->lambang[i].nama, nama)) {
+            strncpy(cfg->lambang[i].lambang, lambang,
+                    sizeof(cfg->lambang[i].lambang) - 1);
+            cfg->lambang[i].lambang[sizeof(cfg->lambang[i].lambang) - 1] = '\0';
+            return;
+        }
+    }
+    if (cfg->nLambang >= TAGIHAN_LAMBANG_MAX) return;
+    strncpy(cfg->lambang[cfg->nLambang].nama, nama,
+            sizeof(cfg->lambang[0].nama) - 1);
+    cfg->lambang[cfg->nLambang].nama[sizeof(cfg->lambang[0].nama) - 1] = '\0';
+    strncpy(cfg->lambang[cfg->nLambang].lambang, lambang,
+            sizeof(cfg->lambang[0].lambang) - 1);
+    cfg->lambang[cfg->nLambang].lambang[sizeof(cfg->lambang[0].lambang) - 1] = '\0';
+    cfg->nLambang++;
+}
+
+/* 1/0 dari nilai config; -1 = tidak dikenal (default dipertahankan). */
+static int TagihanParseBool(const char *v) {
+    if (UtangEqI(v, "1") || UtangEqI(v, "on") || UtangEqI(v, "true") ||
+        UtangEqI(v, "ya") || UtangEqI(v, "hidup"))
+        return 1;
+    if (UtangEqI(v, "0") || UtangEqI(v, "off") || UtangEqI(v, "false") ||
+        UtangEqI(v, "tidak") || UtangEqI(v, "mati"))
+        return 0;
+    return -1;
+}
+
+static void TagihanLoadCfg(TagihanCfg *cfg) {
+    wchar_t path[MAX_PATH];
+    FILE *fp;
+    char line[1024];
+    int first = 1;
+    memset(cfg, 0, sizeof(*cfg));
+    cfg->ringkas = 0;           /* default format=detail */
+    cfg->lambangBarang = 1;
+    cfg->lambangTanggal = 1;
+    cfg->lambangPc = 1;
+    /* ikon bawaan v19: orang, kalender, komputer, paket (barang lain).
+     * Semua bisa diganti Ade di tab Tagihan / tagihan.txt; nilai
+     * kosong di file = ikon itu tidak ditampilkan. */
+    strncpy(cfg->emojiOrang, "\xF0\x9F\x91\xA4", sizeof(cfg->emojiOrang) - 1);
+    strncpy(cfg->emojiTanggal, "\xF0\x9F\x97\x93\xEF\xB8\x8F", sizeof(cfg->emojiTanggal) - 1);
+    strncpy(cfg->emojiPc, "\xF0\x9F\x96\xA5\xEF\xB8\x8F", sizeof(cfg->emojiPc) - 1);
+    strncpy(cfg->emojiBarangLain, "\xF0\x9F\x93\xA6", sizeof(cfg->emojiBarangLain) - 1);
+    /* lambang bawaan: Billing 🕐, Jajanan 🍿, Es 🧊 */
+    TagihanSetLambang(cfg, "Billing", "\xF0\x9F\x95\x90");
+    TagihanSetLambang(cfg, "Jajanan", "\xF0\x9F\x8D\xBF");
+    TagihanSetLambang(cfg, "Es", "\xF0\x9F\xA7\x8A");
+    BuildPath(L"tagihan.txt", path);
+    fp = _wfopen(path, L"rb");
+    if (!fp) {                  /* v34 fallback salinan Data\ */
+        BuildPath(L"Data\\tagihan.txt", path);
+        fp = _wfopen(path, L"rb");
+    }
+    if (!fp) return;            /* tidak ada file = semua default */
+    while (fgets(line, sizeof(line), fp)) {
+        char *eq, *key, *val;
+        if (first && (unsigned char)line[0] == 0xEF &&
+            (unsigned char)line[1] == 0xBB && (unsigned char)line[2] == 0xBF)
+            memmove(line, line + 3, strlen(line + 3) + 1);
+        first = 0;
+        UtangTrim(line);
+        if (!line[0] || line[0] == ';' || line[0] == '#') continue;
+        eq = strchr(line, '=');
+        if (!eq) {
+            /* v34: baris lambang tanpa "=" (mis. "Jus<emoji>")
+             * tetap dibaca: nama = bagian awal ASCII, sisa emoji.
+             * Dulu baris begini dibuang pas baca ulang. */
+            char *p = line;
+            while (*p && (unsigned char)*p < 0x80 && *p != ':' && *p != '\t')
+                p++;
+            if (p > line) {
+                char nama[128];
+                size_t nl = (size_t)(p - line);
+                if (nl >= sizeof(nama)) nl = sizeof(nama) - 1;
+                memcpy(nama, line, nl);
+                nama[nl] = '\0';
+                UtangTrim(nama);
+                while (*p == ':' || *p == '\t' || *p == ' ') p++;
+                if (nama[0] && nama[0] != '#' && nama[0] != ';')
+                    TagihanSetLambang(cfg, nama, p);
+            }
+            continue;
+        }
+        *eq = '\0';
+        key = line;
+        val = eq + 1;
+        UtangTrim(key);
+        UtangTrim(val);
+        if (!key[0]) continue;
+        if (UtangEqI(key, "format")) {
+            if (UtangEqI(val, "ringkas")) cfg->ringkas = 1;
+            else if (UtangEqI(val, "detail")) cfg->ringkas = 0;
+            /* nilai lain: abaikan, pertahankan yang berlaku */
+        } else if (UtangEqI(key, "lambang_barang")) {
+            int b = TagihanParseBool(val);
+            if (b >= 0) cfg->lambangBarang = b;
+        } else if (UtangEqI(key, "lambang_tanggal")) {
+            int b = TagihanParseBool(val);
+            if (b >= 0) cfg->lambangTanggal = b;
+        } else if (UtangEqI(key, "lambang_pc")) {
+            int b = TagihanParseBool(val);
+            if (b >= 0) cfg->lambangPc = b;
+        } else if (UtangEqI(key, "emoji_orang")) {
+            strncpy(cfg->emojiOrang, val, sizeof(cfg->emojiOrang) - 1);
+            cfg->emojiOrang[sizeof(cfg->emojiOrang) - 1] = '\0';
+        } else if (UtangEqI(key, "emoji_tanggal")) {
+            strncpy(cfg->emojiTanggal, val, sizeof(cfg->emojiTanggal) - 1);
+            cfg->emojiTanggal[sizeof(cfg->emojiTanggal) - 1] = '\0';
+        } else if (UtangEqI(key, "emoji_pc")) {
+            strncpy(cfg->emojiPc, val, sizeof(cfg->emojiPc) - 1);
+            cfg->emojiPc[sizeof(cfg->emojiPc) - 1] = '\0';
+        } else if (UtangEqI(key, "emoji_barang_lain")) {
+            strncpy(cfg->emojiBarangLain, val, sizeof(cfg->emojiBarangLain) - 1);
+            cfg->emojiBarangLain[sizeof(cfg->emojiBarangLain) - 1] = '\0';
+        } else {
+            /* baris lambang: NamaBarang=emoji (UTF-8, boleh kosong) */
+            TagihanSetLambang(cfg, key, val);
+        }
+    }
+    fclose(fp);
+}
+
+/* lambang buat satu barang: cocok persis dulu, lalu awalan terpanjang
+ * (diikuti spasi/tab/'-'), terakhir bawaan 📦. */
+static const char *TagihanLambangFor(const TagihanCfg *cfg,
+                                     const char *barang) {
+    char tmp[256];
+    int i, best = -1, bestLen = 0;
+    strncpy(tmp, barang ? barang : "", sizeof(tmp) - 1);
+    tmp[sizeof(tmp) - 1] = '\0';
+    UtangTrim(tmp);
+    for (i = 0; i < cfg->nLambang; i++)
+        if (UtangEqI(cfg->lambang[i].nama, tmp))
+            return cfg->lambang[i].lambang;
+    for (i = 0; i < cfg->nLambang; i++) {
+        int klen = (int)strlen(cfg->lambang[i].nama);
+        if (klen > bestLen && UtangStartsI(tmp, cfg->lambang[i].nama) &&
+            (tmp[klen] == ' ' || tmp[klen] == '\t' || tmp[klen] == '-')) {
+            best = i;
+            bestLen = klen;
+        }
+    }
+    if (best >= 0) return cfg->lambang[best].lambang;
+    return cfg->emojiBarangLain;  /* default paket, bisa diganti/kosong */
+}
+
+/* daftar utang; mode: 0=belum saja, 1=semua, 2=filter nama.
+ * v15: mode 0 ikut format= di tagihan.txt (ringkas = format v14,
+ * detail = opsi 3); mode 1/2 selalu detail opsi 3. */
 static void UtangDoList(UtangFile *f, int mode, const char *namaQuery,
                         const wchar_t *utangPath) {
     UtangReply rep;
@@ -3110,21 +3409,105 @@ static void UtangDoList(UtangFile *f, int mode, const char *namaQuery,
     char rp[64];
     PcNama pcMap[PCNAMA_MAX];
     int nPcMap = UtangLoadPcNama(utangPath, pcMap, PCNAMA_MAX);
+    TagihanCfg cfg;
+    int detail;
+    TagihanLoadCfg(&cfg);       /* tagihan.txt dibaca tiap daftar */
+    detail = (mode != 0 || !cfg.ringkas);
     memset(&rep, 0, sizeof(rep));
+
+    /* v14 opsi 1 Ade: /utang ringkas per orang, urut sisa terbesar.
+     * v15: hanya kalau format=ringkas di tagihan.txt. */
+    if (!detail) {
+        typedef struct { int idx; long long sub; int entries; } Ringkas;
+        Ringkas list[4096]; int nlist = 0, a, b;
+        UtangReplyAdd(&rep, "Tagihan — belum lunas\n");
+        for (i = 0; i < f->count; i++) {
+            UtangRow *g = &f->rows[i]; int seen = 0;
+            if (!g->valid || g->deleted) continue;
+            for (a = 0; a < nlist; a++)
+                if (UtangEqI(f->rows[list[a].idx].nama, g->nama)) { seen = 1; break; }
+            if (seen) continue;
+            if (nlist < 4096) { list[nlist].idx = i; list[nlist].sub = 0; list[nlist].entries = 0; nlist++; }
+        }
+        for (a = 0; a < nlist; a++) {
+            for (i = 0; i < f->count; i++) {
+                UtangRow *r = &f->rows[i];
+                if (!r->valid || r->deleted) continue;
+                if (!UtangEqI(r->nama, f->rows[list[a].idx].nama)) continue;
+                if (!UtangEqI(r->status, "LUNAS")) { list[a].sub += UtangSisa(r); list[a].entries++; }
+            }
+        }
+        for (a = 0; a < nlist; a++)
+            for (b = a + 1; b < nlist; b++)
+                if (list[b].sub > list[a].sub) { Ringkas t = list[a]; list[a] = list[b]; list[b] = t; }
+        for (a = 0; a < nlist; a++) {
+            char escNama[640];
+            if (list[a].entries == 0) continue;
+            UtangFmtRp(list[a].sub, rp, sizeof(rp));
+            if (cfg.emojiOrang[0]) {
+                char escOrang[384];
+                UtangReplyAdd(&rep, "\n%s <b>%s</b>  %s \xC2\xB7 %d entri",
+                              UtangEsc(cfg.emojiOrang, escOrang, sizeof(escOrang)),
+                              UtangEsc(f->rows[list[a].idx].nama, escNama, sizeof(escNama)),
+                              rp, list[a].entries);
+            } else {
+                UtangReplyAdd(&rep, "\n<b>%s</b>  %s \xC2\xB7 %d entri",
+                              UtangEsc(f->rows[list[a].idx].nama, escNama, sizeof(escNama)),
+                              rp, list[a].entries);
+            }
+            shown += list[a].entries;
+            totalBelum += list[a].sub;
+        }
+        if (!shown) {
+            UtangReplyAdd(&rep, "\nTidak ada utang belum lunas.");
+        } else {
+            UtangFmtRp(totalBelum, rp, sizeof(rp));
+            UtangReplyAdd(&rep, "\n\n<b>Total semua  %s</b>", rp);
+            UtangReplyAdd(&rep, "\nDetail: /utang &lt;nama&gt;");
+        }
+        UtangSendReply(&rep);
+        LogDiag("UTANG list mode=0 ringkas tampil=%d totalBelum=%lld", shown, totalBelum);
+        return;
+    }
+
+    /* detail opsi 3: judul Tagihan, kelompok 👤 nama, entri per barang */
     if (mode == 2) {
         char escQ[1024];
-        UtangReplyAdd(&rep, "Utang \"%s\":\n",
+        UtangReplyAdd(&rep, "Tagihan \"%s\":\n",
                       UtangEsc(namaQuery, escQ, sizeof(escQ)));
     }
     else if (mode == 1)
-        UtangReplyAdd(&rep, "Buku Utang — semua:\n");
+        UtangReplyAdd(&rep, "Tagihan — semua:\n");
     else
-        UtangReplyAdd(&rep, "Buku Utang — belum lunas:\n");
+        UtangReplyAdd(&rep, "Tagihan\n");
 
-    /* kelompok per nama, urutan kemunculan pertama di file */
+    /* lebar nominal terpanjang di antara entri yang akan tampil,
+     * buat padding rata-kanan di dalam <code> (monospace Telegram
+     * hanya di <code>; di luar itu huruf proporsional). */
     {
+        int maxNominalW = 0;
+        int maxBarangW = 0;
         int done[4096];
         int ndone = 0;
+        for (i = 0; i < f->count; i++) {
+            UtangRow *r = &f->rows[i];
+            int w;
+            if (!r->valid || r->deleted) continue;
+            if (mode == 0 && UtangEqI(r->status, "LUNAS")) continue;
+            if (mode == 2 && !UtangContainsI(r->nama, namaQuery)) continue;
+            UtangFmtRp(UtangSisa(r), rp, sizeof(rp));
+            w = (int)strlen(rp);
+            if (w > maxNominalW) maxNominalW = w;
+            /* lebar "Barang xN" terpanjang, buat kolom Rp sejajar */
+            {
+                char bw[320];
+                snprintf(bw, sizeof(bw), "%s x%lld", r->barang, r->jumlah);
+                w = (int)strlen(bw);
+                if (w > maxBarangW) maxBarangW = w;
+            }
+        }
+
+        /* kelompok per nama, urutan kemunculan pertama di file */
         for (i = 0; i < f->count; i++) {
             UtangRow *g = &f->rows[i];
             int j, seen = 0, groupShown = 0;
@@ -3155,32 +3538,91 @@ static void UtangDoList(UtangFile *f, int mode, const char *namaQuery,
                 if (!groupShown) {
                     char escNama[640];
                     UtangFmtRp(sub, rp, sizeof(rp));
-                    /* v14.13: kepala kelompok mencolok, nama tebal. */
-                    UtangReplyAdd(&rep, "\n\xF0\x9F\x91\xA4 <b>%s</b> (sisa %s)\n",
-                                  UtangEsc(g->nama, escNama, sizeof(escNama)), rp);
+                    /* kepala kelompok: ikon orang (bisa diganti/kosong)
+                     * + nama tebal + sisa */
+                    if (cfg.emojiOrang[0]) {
+                        char escOrang[384];
+                        UtangReplyAdd(&rep, "\n%s <b>%s</b> (sisa %s)\n",
+                                      UtangEsc(cfg.emojiOrang, escOrang, sizeof(escOrang)),
+                                      UtangEsc(g->nama, escNama, sizeof(escNama)), rp);
+                    } else {
+                        UtangReplyAdd(&rep, "\n<b>%s</b> (sisa %s)\n",
+                                      UtangEsc(g->nama, escNama, sizeof(escNama)), rp);
+                    }
                     groupShown = 1;
                 }
                 UtangFmtRp(UtangSisa(r), rp, sizeof(rp));
                 {
-                    char escBarang[1280];
-                    UtangReplyAdd(&rep, "#%d %s x%lld — sisa %s%s",
-                                  id,
-                                  UtangEsc(r->barang, escBarang, sizeof(escBarang)),
-                                  r->jumlah, rp,
-                                  lunas ? " [LUNAS]" : "");
+                    char escBarang[1280], escLambang[384], pad[40], padB[160];
+                    const char *lambang = cfg.lambangBarang
+                        ? TagihanLambangFor(&cfg, r->barang) : "";
+                    int padN = maxNominalW - (int)strlen(rp);
+                    int padBN;
+                    char bw[320];
+                    if (padN < 0) padN = 0;
+                    if (padN > (int)sizeof(pad) - 1) padN = (int)sizeof(pad) - 1;
+                    memset(pad, ' ', (size_t)padN);
+                    pad[padN] = '\0';
+                    /* padding sesudah "Barang xN" supaya kolom Rp
+                     * mulai di posisi sama tiap entri (rata sejajar) */
+                    snprintf(bw, sizeof(bw), "%s x%lld", r->barang, r->jumlah);
+                    padBN = maxBarangW - (int)strlen(bw);
+                    if (padBN < 0) padBN = 0;
+                    if (padBN > (int)sizeof(padB) - 1) padBN = (int)sizeof(padB) - 1;
+                    memset(padB, ' ', (size_t)padBN);
+                    padB[padBN] = '\0';
+                    /* "#id emoji Barang xN<padB>    <code>  Rp nominal</code>" */
+                    if (lambang[0])
+                        UtangReplyAdd(&rep,
+                                      "#%d %s %s x%lld%s    <code>%s%s</code>",
+                                      id,
+                                      UtangEsc(lambang, escLambang,
+                                               sizeof(escLambang)),
+                                      UtangEsc(r->barang, escBarang,
+                                               sizeof(escBarang)),
+                                      r->jumlah, padB, pad, rp);
+                    else
+                        UtangReplyAdd(&rep,
+                                      "#%d %s x%lld%s    <code>%s%s</code>",
+                                      id,
+                                      UtangEsc(r->barang, escBarang,
+                                               sizeof(escBarang)),
+                                      r->jumlah, padB, pad, rp);
                 }
-                if (r->dibayar > 0 && !lunas) {
+                if (lunas)
+                    UtangReplyAdd(&rep, " [LUNAS]");
+                else if (r->dibayar > 0) {
                     char rp2[64];
                     UtangFmtRp(r->dibayar, rp2, sizeof(rp2));
                     UtangReplyAdd(&rep, " (sudah bayar %s)", rp2);
                 }
-                if (r->pc[0] || r->jam[0]) {
+                /* baris kecil: 🗓️ jam · 🖥️ PC (lambang ikut checkbox
+                 * lambang_tanggal/lambang_pc; teksnya tetap tampil,
+                 * nama PC tetap hasil mapping pc-nama.txt) */
+                if (r->jam[0] || r->pc[0]) {
                     char escPc[320], escJam[160];
-                    UtangReplyAdd(&rep, " (%s%s%s)",
-                                  UtangEsc(UtangPcDisplay(pcMap, nPcMap, r->pc),
-                                           escPc, sizeof(escPc)),
-                                  (r->pc[0] && r->jam[0]) ? ", " : "",
-                                  UtangEsc(r->jam, escJam, sizeof(escJam)));
+                    UtangReplyAdd(&rep, "\n  ");
+                    if (r->jam[0]) {
+                        if (cfg.lambangTanggal && cfg.emojiTanggal[0]) {
+                            char escTgl[384];
+                            UtangReplyAdd(&rep, "%s ",
+                                          UtangEsc(cfg.emojiTanggal, escTgl, sizeof(escTgl)));
+                        }
+                        UtangReplyAdd(&rep, "%s",
+                                      UtangEsc(r->jam, escJam, sizeof(escJam)));
+                    }
+                    if (r->jam[0] && r->pc[0])
+                        UtangReplyAdd(&rep, " \xC2\xB7 ");
+                    if (r->pc[0]) {
+                        if (cfg.lambangPc && cfg.emojiPc[0]) {
+                            char escPcIcon[384];
+                            UtangReplyAdd(&rep, "%s ",
+                                          UtangEsc(cfg.emojiPc, escPcIcon, sizeof(escPcIcon)));
+                        }
+                        UtangReplyAdd(&rep, "%s",
+                                      UtangEsc(UtangPcDisplay(pcMap, nPcMap, r->pc),
+                                               escPc, sizeof(escPc)));
+                    }
                 }
                 UtangReplyAdd(&rep, "\n");
                 shown++;
@@ -3192,20 +3634,22 @@ static void UtangDoList(UtangFile *f, int mode, const char *namaQuery,
         if (mode == 2)
             {
                 char escQ[1024];
-                UtangReplyAdd(&rep, "\nTidak ada utang atas nama mengandung \"%s\".\n"
+                UtangReplyAdd(&rep, "\nTidak ada tagihan atas nama mengandung \"%s\".\n"
                                      "Ketik /utang bantuan buat daftar perintah.",
                               UtangEsc(namaQuery, escQ, sizeof(escQ)));
             }
         else if (mode == 1)
-            UtangReplyAdd(&rep, "\nBuku utang kosong.");
+            UtangReplyAdd(&rep, "\nTagihan kosong.");
         else
-            UtangReplyAdd(&rep, "\nTidak ada utang belum lunas.");
+            UtangReplyAdd(&rep, "\nTidak ada tagihan belum lunas.");
     } else {
         UtangFmtRp(totalBelum, rp, sizeof(rp));
         UtangReplyAdd(&rep, "\n<b>Total belum lunas: %s</b>", rp);
     }
     UtangSendReply(&rep);
-    LogDiag("UTANG list mode=%d tampil=%d totalBelum=%lld pcNama=%d", mode, shown, totalBelum, nPcMap);
+    LogDiag("UTANG list mode=%d format=detail tampil=%d totalBelum=%lld pcNama=%d lambang=%d/%d/%d",
+            mode, shown, totalBelum, nPcMap,
+            cfg.lambangBarang, cfg.lambangTanggal, cfg.lambangPc);
 }
 
 /* normalisasi nama buat cocok persis hapus-nama: trim, spasi/tab
@@ -3311,6 +3755,12 @@ static void HandleUtangCommand(const wchar_t *textW) {
 
     if (!rest[0]) {
         UtangDoList(&f, 0, NULL, path);
+    } else if (UtangStartsI(rest, "nama ")) {
+        /* v17: nama pelanggan yang sama kata perintah tetap bisa dicari */
+        char *nm = rest + 5; while (*nm == ' ' || *nm == '\t') nm++;
+        UtangTrim(nm);
+        if (nm[0]) UtangDoList(&f, 2, nm, path);
+        else { UtangReplyAdd(&rep, "Format: /utang nama <nama>"); UtangSendReply(&rep); }
     } else if (UtangEqI(rest, "semua")) {
         UtangDoList(&f, 1, NULL, path);
     } else if (UtangStartsI(rest, "tambah ") || UtangEqI(rest, "tambah")) {
@@ -3776,11 +4226,16 @@ static DWORD WINAPI PollThread(LPVOID lp) {
     evts[0] = g_hStopEvent;
     evts[1] = g_hSendEvent;
 
+    /* v15: port inbox dari inbox-port.txt, SEKALI saat start, sebelum
+     * server bind / client connect. Ganti port = restart. */
+    ReadInboxPort();
+
     if (g_isServer) {
         LoadOffset();
         LoadLastPc();
-        /* v14: mulai server HTTP inbox (port 18900) — thread terpisah,
-         * supaya client bisa baca inbox lewat HTTP, bukan file share. */
+        /* v14: mulai server HTTP inbox (port g_httpInboxPort) — thread
+         * terpisah, supaya client bisa baca inbox lewat HTTP, bukan
+         * file share. */
         if (!g_hHttpThread)
             g_hHttpThread = CreateThread(NULL, 0, HttpInboxThread, NULL, 0, NULL);
     } else {
@@ -3796,8 +4251,9 @@ static DWORD WINAPI PollThread(LPVOID lp) {
             WideToUtf8(g_wPcName, pcUtf8, sizeof(pcUtf8));
             WideToUtf8(tag, tagUtf8, sizeof(tagUtf8));
             WideToUtf8(g_httpHost, hostUtf8, sizeof(hostUtf8));
-            LogDiag("INBOX PATH: PC=%s tag=%s url=http://%s:18900/inbox ownOff=%lld semuaOff=%lld",
-                    pcUtf8, tagUtf8, hostUtf8, g_inboxOwnOff, g_inboxSemuaOff);
+            LogDiag("INBOX PATH: PC=%s tag=%s url=http://%s:%d/inbox ownOff=%lld semuaOff=%lld",
+                    pcUtf8, tagUtf8, hostUtf8, g_httpInboxPort,
+                    g_inboxOwnOff, g_inboxSemuaOff);
         }
     }
     ReadConfig();

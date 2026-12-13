@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
   <assemblyIdentity version="1.0.0.0" name="JinkNet.GameMenuPlus"/>
-  <!-- v11 (13 Des 2026): PC-01 scaling Windows 125% custom, 1366x768.
+  <!-- v11 (13 Des 2026): PC-09 scaling Windows 125% custom, 1366x768.
        Tanpa manifest DPI, DWM men-scale bitmap jendela (bitmap scaling)
        dan strip atas/bawah berkedip tiap aktivasi/restore - program lama
        dan gabungan sama-sama kena, config bersih, chat OFF tetap kedip.
