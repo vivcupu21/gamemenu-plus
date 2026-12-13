@@ -1,0 +1,18 @@
+# Tampilan GameMenu - contoh kosongan, edit nilai sesudah tanda =
+# zoom= : perbesaran poster (%, 50-200). Contoh palsu: zoom=100
+zoom=ISI ZOOM 50-200 DISINI
+# lebar= / tinggi= : ukuran dasar poster (pixel, 60-400). Contoh palsu: lebar=150
+lebar=ISI LEBAR POSTER DISINI
+tinggi=ISI TINGGI POSTER DISINI
+# server= : IP server GameMenu (client saja). Contoh palsu: server=192.168.1.2
+server=ISI IP SERVER DISINI
+# port= : port TCP server. Contoh palsu: port=18899
+port=ISI PORT DISINI
+# judul= : judul jendela utama. Contoh palsu: judul=Menu Game
+judul=ISI JUDUL MENU DISINI
+# latar_gambar= : nama file gambar background di sebelah exe, kosong = tidak pakai
+latar_gambar=
+# maksimal= : 1 = buka langsung maximize, 0 = ukuran normal. Contoh palsu: maksimal=0
+maksimal=ISI 1 ATAU 0 DISINI
+# tampil_ticker= : 1 = teks berjalan tampil, 0 = sembunyi. Contoh palsu: tampil_ticker=0
+tampil_ticker=ISI 1 ATAU 0 DISINI
