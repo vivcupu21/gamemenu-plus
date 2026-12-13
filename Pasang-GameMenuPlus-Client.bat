@@ -13,7 +13,7 @@ REM  PENTING: sebelum jalanin GameMenu+, MATIKAN dulu GameMenu
 REM  client lama DAN chat client lama di PC ini (tombol chat dobel
 REM  kalau jalan bareng).
 REM ==================================================================
-if /I "%COMPUTERNAME%"=="PC-SERVER" (
+if /I "%COMPUTERNAME%"=="NAMA-PC-SERVER" (
   echo INI SERVER. File ini buat PC client, bukan server.
   ping -n 4 127.0.0.1 >nul
   exit /b 1

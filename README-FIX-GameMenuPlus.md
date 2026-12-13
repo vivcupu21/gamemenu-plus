@@ -3,7 +3,7 @@
 Dokumen permanen semua perbaikan GameMenu+ v1–v13, termasuk yang gagal.
 Disusun 13 Desember 2026 atas perintah Ade: "semua yg fix disimpan sekalian
 readme nya". Versi terakhir yang aman dipakai: **v13** — Ade konfirmasi
-13 Des 2026 19:54 WIB "untuk saat ini aman" soal kedip client PC-01.
+13 Des 2026 19:54 WIB "untuk saat ini aman" soal kedip client PC-09.
 
 Basis: GameMenu v33.57 + Chat-JinkNet v14.13 digabung satu exe per peran
 (`GameMenuPlusServer.exe`, `GameMenuPlusClient.exe`). Topologi, tampilan,
@@ -108,7 +108,7 @@ dan perilaku persis yang lama; folder lama tidak diubah, hanya disalin.
 
 ### v7 WS_EX_COMPOSITED — GAGAL, JANGAN DIPAKAI
 - Jendela utama `WS_EX_COMPOSITED` + `g_frameDirty`/`invalidate_full`.
-- Hasil live PC-01: **Not Responding** ("Menjalankan PrimeVideo").
+- Hasil live PC-09: **Not Responding** ("Menjalankan PrimeVideo").
   `WS_EX_COMPOSITED` **dicabut di v8 dan dilarang dipakai lagi** di
   program ini. `g_frameDirty`/`invalidate_full` dipertahankan.
 
@@ -133,7 +133,7 @@ dan perilaku persis yang lama; folder lama tidak diubah, hanya disalin.
 ### v10 `/utang hapus nama` — fitur, lihat perintah utang di atas
 
 ### v11 manifest DPI — bukti scaling, kedip tetap ada
-- Bukti: PC-01 scaling Windows **125% custom, 1366×768**; exe lama ikut
+- Bukti: PC-09 scaling Windows **125% custom, 1366×768**; exe lama ikut
   kedip, chat OFF tetap kedip, `tampilan.txt` bersih (zoom 50, lebar 198,
   tinggi 250, `latar_gambar=` kosong, ticker 0, maksimal 0).
 - Ditambah manifest DPI `PerMonitorV2,System` + `dpiAware true/pm`
@@ -148,7 +148,7 @@ dan perilaku persis yang lama; folder lama tidak diubah, hanya disalin.
 ## Akar kedip TERBUKTI log DIAG (13 Des 2026 19:31 WIB)
 
 Build diagnostik `GameMenuPlus-DIAG.zip` (pencatatan saja) dijalankan Ade
-di PC-01. Log `Data\GameMenu.log`:
+di PC-09. Log `Data\GameMenu.log`:
 
 ```
 PAINT rect=0,0,1087,641 durasi=437ms frameDirty=0
@@ -229,3 +229,622 @@ gabungan (exe lama ikut kedip), bukan config (tampilan.txt bersih).
   `src/GameMenuPlus.manifest` + `src/gamemenu.rc`; source sebelum tiap
   versi tersimpan `src-plus-v1` … `src-plus-v12`; paket tiap versi
   `paket-plus-v2` … `paket-plus-v13`. Cara build: `BUILD.md`.
+
+## v14 — /utang ringkas opsi 1 (13 Des 2026 20:03 WIB)
+Ade pilih opsi 1 preview: `/utang` ringkas per orang satu baris
+(`>> NAMA  Rp... · N entri`), urut sisa terbesar, `Total semua`
+di bawah, petunjuk `Detail: /utang <nama>`. `/utang semua` dan
+`/utang <nama>` tetap detail. ChatGabung.c UtangDoList mode 0 saja.
+
+## v15 (13 Des 2026 20:36 WIB, Ade "ok coba buat")
+- Dialog Pengaturan LENGKAP 8 tab (Tampilan, Panel Kiri, Umum,
+  Proteksi, Database, Jaringan, Chat, Tagihan) sesuai
+  DAFTAR-PENGATURAN-SEMUA.md + 5 tambahan audit (Chat ID Telegram,
+  port inbox, persetujuan akun baru, folder covers, kategori game).
+  Semua pengaturan dari dialog, simpan ke file config yang sama.
+  Token/Chat ID tampil tersamar, kosong = tetap.
+- Tagihan opsi 3 final: 👤 nama tebal sisa, lambang barang
+  (Billing 🕐 Jajanan 🍿 Es 🧊 lain 📦, daftar di tab Tagihan),
+  Rp rata kanan sejajar (<code> padding), baris kecil
+  🗓️ tanggal · 🖥️ PC. Format Ringkas/Detail + checkbox lambang
+  di tab Tagihan (tagihan.txt). Nama tampil Tagihan, perintah
+  Telegram tetap /utang, /utang hapus nama tetap.
+- Port inbox chat bisa diatur (inbox-port.txt, default 18900,
+  restart, server+client sama). Topologi tetap 18899/18900 default.
+- Proteksi file config: Kunci/Buka Kunci di tab Proteksi pakai
+  password Pengaturan. Terkunci = hidden+system+readonly +
+  icacls deny Everyone write/delete + token/chat-id teracak
+  ENC1 (XOR, bukan enkripsi kuat; ChatGabung decode). Backup
+  Data\backup-config\<timestamp> sebelum kunci. Simpan dialog
+  saat terkunci: buka sementara lalu kunci lagi. Admin PC tetap
+  bisa bobol. Data (utang/db/log) tidak dikunci.
+- Satu folder server+client: simpan dua exe satu folder bisa,
+  tapi di PC server jalankan SERVER saja. Jalan bareng berisiko:
+  mutex chat sama (chat kedua mati, kalau client duluan chat
+  server/Telegram mati), config bersama bentrok, games.db/utang/
+  log dibuka dua program. Lihat paket CARA-SATU-FOLDER.txt.
+- Anti-kedip v13 + manifest DPI dipertahankan. Belum dites live.
+
+## v16 audit teliti (13 Des 2026 21:38 WIB)
+- Bantuan bot lengkap semua perintah; kunci akun; label restart;
+  covers/kategori jujur; Rp sejajar; ringkas Tagihan + orang.
+- Zip GameMenuPlus-v16.zip, paket paket-plus-v16/.
+
+## v17 — form edit akun + kategori baru + /utang nama (13 Des 2026 21:48 WIB)
+- Tab Database Pengaturan: form akun rapi ganti teks mentah
+  (listbox pilih, nama, password baru kosong=tetap, Aktif,
+  Tambah/Simpan/Hapus konfirmasi). Hash FNV-1a pw_hash sama persis,
+  backup akun.txt.bak-akun sebelum perubahan, hormati Kunci File
+  (buka sementara lalu kunci lagi).
+- Kategori baru dari Pengaturan: baris ekstra tersimpan
+  kategori.txt, fill_categories membacanya (ikut CFG_LOCK_FILES).
+- ChatGabung: /utang nama <nama> buat nama sama kata perintah,
+  masuk /utang bantuan.
+- Source sebelum edit src-plus-v16/, paket paket-plus-v17/.
+
+## v18 — pilihan kategori baku bisa ditambah/dihapus (13 Des 2026 21:50 WIB)
+- Ade: "bisa dibuat ada pilihan dan pilihan itu bisa gw apus bisa gw
+  tambah". Tab Database Pengaturan sekarang ada combobox "Pilihan
+  kategori baku" + tombol Tambah Pilihan / Hapus Pilihan di kanan
+  daftar kategori. Ketik nama baru di kotak pilihan lalu Tambah
+  Pilihan; pilih dari daftar lalu Hapus Pilihan (ada konfirmasi).
+  Langsung tersimpan ke Data\kategori.txt, tidak nunggu Simpan.
+- Pilihan awal: Action, Sport, Racing, RPG, FPS, MOBA, Simulator,
+  Horror, Adventure, Puzzle, Strategy, Casual. Digabung SEKALI oleh
+  server (penanda #pilihan-baku di kategori.txt; file lama v17 ikut
+  digabung sekali, isi lama dipertahankan); sesudah itu isi file
+  yang menang, jadi pilihan yang dihapus tidak balik sendiri.
+  Client hanya membaca.
+- Hapus pilihan TIDAK menghapus/mengubah game: game yang memakai
+  kategori itu tetap ada, kategorinya tetap, namanya tetap tampil di
+  dropdown selama masih ada game yang memakainya. Baris di daftar
+  kategori kiri ikut hilang hanya kalau tidak ada game yang memakai.
+- Pilihan tampil di dropdown Kategori jendela utama (fill_categories)
+  dan di combobox Category dialog Edit Game (tetap bisa ketik manual).
+- Ganti nama kategori di daftar kiri + Simpan ikut mengganti nama di
+  kategori.txt; baris ekstra jadi pilihan baru tanpa dobel.
+  Online Game / Offline Game / All Game bawaan program, tidak bisa
+  ditambah/dihapus dari pilihan. Tambah/hapus hormati Kunci File
+  (buka sementara lalu kunci lagi, kategori.txt sudah di
+  CFG_LOCK_FILES sejak v17). Di client combobox tampil terkunci.
+- Source sebelum edit src-plus-v17/, paket paket-plus-v18/.
+
+## v19 — semua ikon Tagihan bisa diganti + daftar lambang tidak rusak (14 Des 2026 00:10 WIB)
+- Ade tegur ikon komputer/kalender Tagihan tidak sekalian bisa
+  diganti. Audit semua emoji hardcode Tagihan/chat: orang (ringkas +
+  detail), kalender, komputer, paket fallback barang lain. Chat
+  lain (miscall, /semua, reply) tidak ada emoji. Billing/Jajanan/Es
+  sudah bisa diganti lewat daftar lambang sejak v15.
+- Sekarang SEMUA bisa diganti Ade sendiri di Pengaturan tab Tagihan
+  (kotak Ikon orang / Ikon kalender / Ikon komputer / Ikon barang
+  lain, kanan daftar lambang) atau tagihan.txt: emoji_orang=,
+  emoji_tanggal=, emoji_pc=, emoji_barang_lain=. Default sama
+  seperti sebelumnya (orang, kalender, komputer, paket). Nilai
+  kosong = ikon itu tidak ditampilkan. Checkbox lambang_tanggal/
+  lambang_pc tetap jadi saklar nyala/mati di atasnya. tagihan.txt
+  dibaca segar tiap /utang, tanpa restart.
+- Screenshot Ade tab Tagihan v18: daftar lambang tampil rusak
+  mojibake satu baris. Akar: kotak edit ANSI (byte UTF-8 emoji
+  dibaca codepage ANSI) + newline \n tanpa \r tidak jadi baris baru
+  di EDIT multiline Windows. Fix: semua kotak emoji + daftar
+  lambang sekarang EDIT wide (UTF-16) dengan konversi UTF-8<->UTF-16
+  (utf8_to_w/dlg_text_utf8, \n<->\r\n di perbatasan). Tampil emoji
+  benar, satu baris per barang, Simpan menulis UTF-8 utuh ke
+  tagihan.txt tidak merusak emoji.
+- Source sebelum edit src-plus-v18/, paket paket-plus-v19/.
+  Belum dites live di warnet (v15-v19 semua belum dipasang Ade,
+  cukup pasang v19 terakhir).
+
+## v20 — tombol Cari di ujung semua kotak path Pengaturan (14 Des 2026 00:12 WIB)
+- Ade minta path bisa browse/cari di ujung. Audit semua tab:
+  kotak path/file/folder = Path file Tagihan (tab Tagihan, belum
+  ada tombol), folder database (tab Database, sudah ada tombol
+  di ujung, diganti nama Cari Folder...), Folder covers (tab
+  Database, dulu read-only + tombol Buka), gambar latar (tab
+  Tampilan, dulu tombol saja tanpa kotak), gambar QRIS (tab
+  Panel Kiri, dulu tombol saja tanpa kotak). Redirect tab
+  Proteksi isinya alamat web, bukan file, tidak dikasih Cari.
+  Edit Game Game Path sudah ada Browse... sejak lama.
+- Baru: ST_UTANG_BROWSE 814 (GetOpenFileNameA filter .txt, tanpa
+  FILEMUSTEXIST karena file Tagihan boleh belum ada, hasil masuk
+  kotak), ST_COVERS_BROWSE 815 (SHBrowseForFolderA, hasil masuk
+  kotak), kotak Gambar latar ST_BGIMG_PATH 816 + Cari... (handler
+  ST_BGIMG sama, nama file bisa diketik manual, set_apply
+  membacanya), kotak Gambar QRIS ST_QRIS_PATH 817 + Cari...
+  (handler ST_QRISFILE sama, sesudah copy path tujuan masuk kotak).
+- Folder covers sekarang beneran bisa diganti, bukan cuma tampil:
+  covers_dir()/cover_abs() membaca Data\covers-path.txt (server
+  saja; client tetap covers_cache dari server), kosong/sama
+  bawaan = folder covers di folder database (perilaku lama).
+  Semua jalur cover lewat helper itu: load_covers, server kirim
+  cover ke client, drag&drop icon, preview Edit Game, ganti
+  poster, ganti icon, extract_exe_icon. Simpan Pengaturan menulis
+  covers-path.txt (ikut CFG_LOCK_FILES), bikin foldernya, reload
+  cover. Di client kotak + Cari covers terkunci.
+- Source sebelum edit src-plus-v19/, paket paket-plus-v20/.
+  Belum dites live di warnet.
+
+## v21 — scroll grid diam + dialog Pengaturan scaling 125% (14 Des 2026 00:16 WIB)
+- Video Ade: jendela utama grid game di-scroll diam saja, tile
+  PointBlank Zapeto dobel/berbayang, baris bawah kepotong bar
+  bawah. Akar: WM_MOUSEWHEEL/WM_VSCROLL mengubah g_scroll lalu
+  invalidate area grid (>50% client), tapi g_frameDirty tetap
+  false, jadi on_paint jalur cache anti-kedip v12/v13 mem-blit
+  frame LAMA dan return — isi tidak pernah digambar ulang di
+  posisi scroll baru. Hover tile sesudahnya menggambar satu tile
+  di posisi baru di atas frame lama = tile dobel.
+- Fix: scroll (wheel/scrollbar/PageUp/PageDown/Home/End/panah)
+  menandai g_frameDirty=true; paint yang menutup seluruh area
+  grid membersihkan dirty lagi supaya cache restore tetap jalan.
+  Wheel delta kecil diakumulasi (delta<120 dulu = 0 terus).
+  WM_MOUSEWHEEL diteruskan dari kontrol anak berfokus (Cari Game,
+  combobox, tombol bawah) ke jendela utama di message loop —
+  Windows mengirim wheel ke jendela fokus, bukan bawah kursor.
+- Dialog Pengaturan: diskala ikut DPI monitor (GetDpiForWindow,
+  fallback LOGPIXELSX). Di scaling 125% font membesar tapi
+  koordinat kontrol px fisik (manifest PerMonitorV2) sehingga
+  teks kepotong; sekarang semua kontrol + font diskala 1,25x,
+  dialog 800x650 muat 1366x768, dibatasi area kerja monitor.
+  WS_VSCROLL + wheel + scrollbar jalan semua tab kalau isi lebih
+  tinggi dari area dialog (setdlg_apply_scroll, kontrol keluar
+  area isi disembunyikan biar tidak menimpa tab/tombol bawah).
+  Wheel dari kontrol anak diteruskan ke dialog kecuali edit
+  multiline/listbox/combobox yang scroll sendiri.
+- Source sebelum edit src-plus-v20/, paket paket-plus-v21/.
+  Belum dites live di warnet.
+
+## v22 — pemilih emoji bawaan + paste emoji jalan (14 Des 2026 00:26 WIB)
+- Screenshot Ade tab Tagihan: copy-paste emoji tidak kesimpen,
+  baris Kopi= kosong, ikon tampil kotak. Akar: loop pesan dialog
+  Pengaturan masih ANSI (GetMessageA/DispatchMessageA) sehingga
+  emoji dari panel emoji Windows/paste hilang sebelum masuk kotak
+  EDIT wide v19, dan font DEFAULT_GUI_FONT tidak punya glyph
+  emoji (tampil kotak).
+- Fix GameMenuChat.cpp: loop dialog Pengaturan jadi wide
+  (GetMessageW/DispatchMessageW); kotak emoji (daftar lambang +
+  4 kotak ikon) di-subclass emoji_edit_proc: WM_PASTE membaca
+  CF_UNICODETEXT sendiri (fallback CF_TEXT coba UTF-8 lalu ANSI),
+  newline dibuang di kotak satu-baris, WM_UNICHAR disisipkan;
+  font Segoe UI Emoji (fallback Segoe UI Symbol) diskala DPI buat
+  kotak emoji + tombol pemilih (GDI monokrom, Telegram berwarna).
+- Pemilih emoji bawaan: grid 36 tombol (ST_EMOJI_PICK0 820..855,
+  EMOJI_PICK: kopi/es/jajanan/billing/orang/kalender/komputer/
+  paket/minuman/makanan/game/uang/dll) di bawah tab Tagihan.
+  EN_SETFOCUS mencatat kotak emoji terakhir fokus (kotak ikon
+  satu-baris diseleksi semua biar pilihan mengganti lama); klik
+  emoji = EM_REPLACESEL ke kotak itu (daftar lambang di posisi
+  kursor, mis. sesudah "Kopi="), fokus balik ke kotak. Kapasitas
+  tabCtl/tabBase naik 90 -> 140.
+- Simpan tetap dlg_text_utf8 -> tagihan.txt UTF-8 utuh.
+- Source sebelum edit src-plus-v21/, paket paket-plus-v22/.
+  Belum dites live di warnet.
+
+## v23 — klik emoji tidak masuk + audit semua kontrol Pengaturan (14 Des 2026 00:39-01:00 WIB)
+- Laporan Ade: grid emoji v22 ada tapi klik emoji tidak nambah di
+  kotak ikon Tagihan. Akar dari kode v22: target hanya dicatat
+  EN_SETFOCUS, klik tombol grid merebut fokus + seleksi semua
+  kotak ikon hilang, kotak tujuan bisa tersembunyi sesudah dialog
+  di-scroll ke grid, sisipan EM_REPLACESEL tidak kelihatan/tidak
+  masuk kotak dimaksud.
+- Fix emoji: subclass edit mencatat target+seleksi di
+  WM_SETFOCUS/KILLFOCUS/klik/keyup; tombol grid MA_NOACTIVATE +
+  tangani WM_LBUTTONDOWN langsung (fokus/seleksi tidak direbut);
+  kotak ikon satu-baris SetWindowTextW ganti isi lama; daftar
+  lambang sisip di kursor tersimpan; belum ada target = Ikon
+  orang; sesudah masuk scroll dialog balik ke kotak + fokus +
+  seleksi ulang + EM_SCROLLCARET; WM_UNICHAR NOCHAR=TRUE;
+  paste clipboard gagal fallback proc lama; ikon EM_LIMITTEXT 16.
+- Audit 8 tab (3 audit read-only paralel + audit sendiri), yang
+  diperbaiki: simpan terkunci unlock membungkus semua penulis +
+  gagal tulis dilaporkan + dialog tidak tutup; Batal/ESC/X satu
+  jalur set_cancel snapshot penuh + backup browse latar/QRIS;
+  CANCLOSE ikut HELLO+cache client; client kontrol milik server
+  dikunci (HARGA/PENGUMUMAN/QRIS/daftar/kecuali/barang/pc-nama/
+  tab Tagihan/tombol akun-pending-kategori/password); Terapkan
+  judul+HARGA/PENGUMUMAN+clamp ditulis balik; path latar/QRIS
+  manual + browse dicek + ekstensi lama dibuang; kata blokir
+  tambahan dimuat; mode tampilan peran read-only; kategori
+  rename validasi+dua fase nama sementara+DbLock+cek DB;
+  password hapus konfirmasi+pw_set bool+salinan exe ikut hapus;
+  backup kunci tanpa telegram plaintext + relock tanpa backup
+  baru; subdialog proteksi refresh tab+unlock+skala DPI;
+  akun save bool+truncate sebelum cek duplikat+listbox scroll;
+  pending tolak konfirmasi+refresh; covers satu lokasi Data +
+  path absolut + cek folder; folder DB konfirmasi tanpa games.db
+  + trim; barang sanitize/dedup+load; drive huruf tidak sah
+  pesan; pc-nama salin folder file Tagihan; utang_path GameMenu
+  ikut utang-path.txt sama bot; tab Chat/Tagihan baca sebelah
+  exe; token hapus/validasi/ENC1 dipertahankan/seleksi bintang;
+  operator+path Tagihan wide UTF-8; interval tegas 3-30;
+  tagihan parse case-insensitive+bool lengkap+lambang kosong
+  tetap kosong; chat ON/OFF klik langsung; keyboard
+  IsDialogMessageW+WS_TABSTOP; scroll tampil sebagian+posisi
+  per tab+wheel accumulator per dialog; browse Tagihan wide+
+  initial dir+NOCHANGEDIR; HARGA/PENGUMUMAN wide UTF-8;
+  redirect wajib http(s); kata >63/>600 diperingatkan.
+- Source sebelum edit src-plus-v22/, paket paket-plus-v23/.
+  Compile MinGW bersih server+client, strip. Belum dites live
+  di warnet.
+
+## v24 — tombol Pilih per kotak ikon + emoji 111 scroll (14 Des 2026 01:02-01:04 WIB)
+- Laporan Ade: klik emoji grid tetap tidak nambah di kotak Ikon
+  orang/kalender/komputer/barang lain, padahal daftar lambang
+  susu berhasil. Akar jalur v22/v23: grid bawah bergantung kotak
+  terakhir diklik/fokus, jadi emoji masuk ke kotak terakhir itu
+  (daftar lambang), bukan kotak ikon yang dimaksud; kotak ikon
+  juga harus di-scroll pergi buat mencapai grid.
+- Fix jalur paling sederhana dan pasti: tiap kotak ikon ada
+  tombol Pilih di sebelahnya (ST_TAG_EMOJI_PICK_ORANG 857 ..
+  LAIN 860, kotak ikon dipersempit 90->52, Pilih 562..625).
+  Klik Pilih membuka popup GameMenuEmojiPop dengan target
+  eksplisit kotak itu; klik emoji langsung SetWindowTextW ke
+  kotak tersebut (isi lama diganti), popup tutup, fokus balik
+  ke kotak + seleksi semua. Ada Kosongkan (= tanpa ikon) dan
+  Batal/Esc. Popup modal di atas dialog Pengaturan, posisi di
+  dekat tombol Pilih, diklamp area kerja monitor.
+- Ade 01:04: emoji makin banyak muat tidak, buat bisa scroll ke
+  bawah. EMOJI_PICK_N 36 -> 111 (36 awal + 75 makanan/minuman,
+  hex UTF-8 digenerate script dari codepoint). Popup: area
+  tombol scroll wheel (termasuk wheel di atas tombol emoji,
+  diteruskan di loop popup) + scrollbar WS_VSCROLL +
+  PageUp/PageDown/Home/End; tinggi popup dibatasi 85% area
+  kerja monitor, footer Kosongkan/Batal tetap nempel bawah,
+  jadi tidak kepotong di 1366x768 scaling 125%. Grid bawah tab
+  Tagihan juga 111 tombol (18 kolom, 7 baris), scroll dialog
+  Pengaturan ke bawah; grid bawah sekarang KHUSUS daftar
+  lambang (sisip di kursor lambang tersimpan / akhir daftar),
+  labelnya ditulis begitu. Kapasitas tabCtl/tabBase 140 -> 180.
+- Di client tab Tagihan terkunci penuh termasuk tombol Pilih
+  (diatur server), sama seperti v23.
+- Build pakai build/gamemenu-v11.res (manifest PerMonitorV2);
+  build/gamemenu.res lama TIDAK ada manifest, jangan dipakai.
+- Source sebelum edit src-plus-v23/, paket paket-plus-v24/.
+  Compile MinGW bersih server+client (warning lama
+  PlainMayShow/HasServerArg), strip, manifest + string
+  Pilih Ikon/Kosongkan terverifikasi di exe. Belum dites live
+  di warnet.
+
+## v25 — tab Tagihan rusak berbayang sesudah scroll (14 Des 2026 01:15 WIB)
+- Screenshot Ade: tab Tagihan v24 kontrol tumpang tindih/
+  berbayang sesudah scroll dialog, teks dobel, tombol Pilih
+  kanan kepotong, grid emoji bawah tampil tapi layout kacau.
+- Akar 1 (berbayang): setdlg_apply_scroll menggeser kontrol
+  satu-satu tanpa SWP_NOCOPYBITS, parent cuma
+  InvalidateRect(FALSE) tanpa erase, dan WS_CLIPCHILDREN
+  menahan cat parent di bawah anak -- gambar kontrol di posisi
+  lama tidak pernah dihapus. Kontrol tampil sebagian juga
+  menimpa tab control / tombol bawah.
+- Akar 2 (kepotong kanan): dlg_rect tidak menghitung
+  WS_VSCROLL, scrollbar makan lebar client, kontrol kanan
+  (Pilih 562+63=625 dari 640) kepotong selebar scrollbar.
+- Akar 3 (wajib scroll): grid 111 tombol emoji di bawah tab
+  bikin isi tab Tagihan 624px, area isi cuma 472px. Tab lain
+  semua muat (maks Database 458).
+- Fix: grid di tab dihapus, diganti satu tombol "Pilih emoji
+  lambang..." (ST_TAG_LAMBANG_PICK 861) yang membuka popup
+  emoji 111 yang sama (scroll di popup) mode sisip di kursor
+  daftar lambang tersimpan; Kosongkan disembunyikan di mode
+  sisip. Isi tab Tagihan berakhir y=390, muat tanpa scroll
+  di 1366x768 scaling 125%.
+- Fix scroll dialog + popup emoji: sembunyikan yang keluar
+  area dulu, geser batch DeferWindowPos + SWP_NOCOPYBITS,
+  clip region (SetWindowRgn) kontrol kepotong area isi,
+  RedrawWindow RDW_ERASE|RDW_ALLCHILDREN|RDW_UPDATENOW,
+  semua anak dialog WS_CLIPSIBLINGS. Lebar jendela dialog
+  ditambah GetSystemMetrics(SM_CXVSCROLL).
+- Source sebelum edit src-plus-v24/, paket paket-plus-v25/.
+  Compile MinGW bersih server+client (warning lama
+  PlainMayShow/HasServerArg), strip, manifest PerMonitorV2 +
+  string "Pilih emoji lambang" terverifikasi di kedua exe.
+  Belum dites live di warnet.
+
+## v26 — hapus kotak Barang tab Database + impor/ekspor txt (14 Des 2026 01:24-01:26 WIB)
+- Screenshot Ade tab Database: kotak "Barang Tagihan (satu per
+  baris)" isi Jajanan/Es. Ade: tidak usah ada di sini, sudah ada
+  di Tagihan, ngapain lagi di situ. Kotak itu DIHAPUS dari tab
+  Database. Layout dirapikan dua kolom sejajar kolom kategori:
+  Akun pelanggan kiri dilebarkan, Persetujuan akun baru kanan
+  dilebarkan, info Daftar game di kanan.
+- Daftar barang/lambang sekarang cukup di tab Tagihan saja.
+  Simpan Pengaturan dari tab Database tidak menimpa barang.txt
+  (blok tulis lama dihapus). Nama baru di daftar lambang tab
+  Tagihan (sebelum =) digabung ke barang.txt server pas Simpan,
+  jadi langsung muncul di dropdown barang form Tagihan; isi
+  barang.txt lama tidak hilang, mengosongkan daftar lambang
+  tidak mengosongkan daftar barang. Hapus/ubah nama barang
+  tetap lewat dialog Daftar Barang di jendela Tagihan server.
+- Ade: kata blokir tidak bisa upload notepad? Sekarang bisa:
+  tombol Impor txt + Ekspor txt di tab Proteksi (kata blokir
+  dan kata blokir tambahan), sekalian audit kotak daftar lain
+  yang semacam: daftar game 1-game + pengecualian (tab Umum),
+  kategori game (tab Database), mapping nama PC (tab
+  Jaringan), lambang barang (tab Tagihan). Akun sengaja tidak
+  (isinya password), HARGA/PENGUMUMAN teks bebas tidak.
+- Format file txt: satu isi per baris, bisa dibuat di Notepad.
+  Impor menggabung ke daftar yang sudah ada di kotak, baris
+  dobel dilewati (lambang/mapping: nama/IP sama dilewati),
+  hasilnya dilaporkan berapa nambah/dobel/dilewati, permanen
+  sesudah klik Simpan Pengaturan. Ekspor menulis isi kotak ke
+  file txt pilihan. Di client tombol daftar milik server ikut
+  terkunci.
+- Source sebelum edit src-plus-v25/, paket paket-plus-v26/.
+  Compile MinGW bersih server+client (warning lama
+  PlainMayShow/HasServerArg), strip, manifest PerMonitorV2 +
+  string Impor/Ekspor txt terverifikasi, string kotak Barang
+  Tagihan sudah tidak ada di exe. Belum dites live di warnet.
+
+## v27 — kotak daftar nyatu satu baris (14 Des 2026 01:28 WIB)
+- Screenshot Ade tab Umum: daftar game 1-game + pengecualian
+  tampil nyatu satu baris susah dibaca (exe nempel semua).
+- Akar: EDIT multiline Windows cuma memutus baris di CRLF,
+  sedangkan isi file config di disk LF saja (cfg_write_any).
+  Kotak daftar ANSI mkEdit menerima isi file mentah LF, jadi
+  semua baris nyatu. Kotak wide mkEditU (HARGA/PENGUMUMAN/
+  lambang) tidak kena karena utf8_to_w sudah menyisipkan CR.
+- Fix terpusat: helper to_crlf() normalisasi LF/CR/CRLF jadi
+  CRLF; mkEdit multiline memakainya buat nilai awal; refresh
+  SetWindowTextA kotak kata blokir (sesudah dialog Proteksi)
+  dan kategori (tambah/hapus pilihan) juga lewat to_crlf.
+  dlg_text membuang CR lagi pas Simpan, file di disk tetap LF
+  persis seperti sebelumnya. Impor txt v26 sudah CRLF.
+- Audit semua kotak daftar satu-per-baris semua tab: daftar
+  game 1-game + kecuali (Umum), kata blokir + tambahan
+  (Proteksi), kategori (Database), mapping nama PC
+  (Jaringan), HARGA/PENGUMUMAN (Panel Kiri), lambang barang
+  (Tagihan) — semua sekarang satu isi satu baris. Dialog
+  Proteksi terpisah pakai LISTBOX, tidak kena.
+- Font terbaca: kotak daftar + HARGA/PENGUMUMAN pakai Consolas
+  15px diskala DPI (fallback Courier New), kotak lambang
+  tetap Segoe UI Emoji. Semua kotak multiline dapat scrollbar
+  horizontal juga (WS_HSCROLL) selain vertikal yang sudah ada,
+  mkEditU multiline dapat EM_LIMITTEXT 60000 sama mkEdit.
+- Source sebelum edit src-plus-v26/, paket paket-plus-v27/.
+  Compile MinGW bersih server+client (warning lama
+  PlainMayShow/HasServerArg), strip, manifest PerMonitorV2 +
+  string Consolas terverifikasi di exe. Belum dites live.
+
+## v28 — layout Pengaturan tumpang tindih (14 Des 2026 01:29 WIB)
+- Screenshot Ade tab Proteksi bagian Keamanan Game: baris
+  Redirect menimpa checkbox Kunci drive + Huruf.
+- Akar: kontrol v15 (Redirect y308, Matikan browser y340,
+  Proteksi file y368) ditaruh tanpa menghitung blok Keamanan
+  Game lama (label y258, Cuma 1 game y282, Kunci drive y306,
+  Huruf y306-310). Redirect persis di atas Kunci drive.
+- Fix tab Proteksi: Keamanan Game naik (label 254, 1-game 276,
+  kunci drive/Huruf 300), Redirect turun y330, Matikan browser
+  y362, Proteksi file label y390 tombol y410, catatan y442
+  dipendekkan biar muat satu baris. Isi tab berakhir y460,
+  muat area isi 472 tanpa scroll di 1366x768 scaling 125%.
+- Audit koordinat semua kontrol 8 tab (parser rect per tab,
+  overlap + tepi kanan >628 + bawah >472 + lebar teks label):
+  * Database: label "(kosong = tetap)" x60 menimpa checkbox
+    Aktif (12..72) -> pindah x80. Label Kategori dipendekkan.
+  * Jaringan: label "(mapping diatur dari server)" right=640
+    kepotong -> lebar 200 (right 620).
+  * Chat: label Token Telegram kepanjangan buat kotaknya ->
+    dipendekkan "(bintang = tetap)".
+  * Tagihan: Lambang PC right 630 -> 625, kotak path + tombol
+    Cari right 630 -> 625, label "(diatur dari server)" dan
+    catatan Pilih right 628 -> 625.
+  * Umum: celah kosong y168-240 (chat pindah tab Chat v15)
+    diisi daftar/kecuali 1-game naik label y186 kotak y206
+    tinggi 192 tombol y406, lebih banyak baris kelihatan.
+  * Tampilan (bawah 303) + Panel Kiri (bawah 360): bersih,
+    tidak diubah. Overlap sisa di parser cuma cabang
+    #if server/client kontrol yang sama, bukan tumpang tindih.
+- Source sebelum edit src-plus-v27/, paket paket-plus-v28/.
+  Compile MinGW bersih server+client (warning lama
+  PlainMayShow/HasServerArg), strip, manifest PerMonitorV2
+  terverifikasi di kedua exe. Belum dites live.
+
+## v29 — form akun tab Database dobel Kelola Akun (14 Des 2026 01:39-01:40 WIB)
+- Screenshot Ade: dialog Kelola Akun Pelanggan (nama pelanggan/
+  nama pelanggan lain) sama persis form akun di Pengaturan tab
+  Database, "ini bukannya sama". Koreksi Ade: "yang di
+  Pengaturan yang dihapus" — akun tetap di dialog Kelola Akun
+  saja, dialog itu JANGAN dihapus.
+- Dihapus dari tab Database: form Akun pelanggan (listbox, Nama,
+  Password, checkbox Aktif, Tambah/Simpan/Hapus) + Persetujuan
+  akun baru (listbox, Setujui/Tolak), handler ST_AKUN_LIST/
+  ST_AKUN_TAMBAH/SIMPAN/HAPUS + ST_PENDING_OK/NO, define
+  ST_AKUN/ST_PENDING/ST_AKUN_* 764-767+790-796, field SetDlg
+  hAkun*/hPending, helper akun_backup/akun_update_form (cuma
+  dipakai form Pengaturan). akun_add/akun_del/akun_set_aktif/
+  akun_reset_pass/akun_pending_* tetap (dipakai Kelola Akun).
+- Dialog Kelola Akun Pelanggan tidak disentuh: tombol Kelola
+  Akun di jendela Tagihan server, tambah/reset password/aktif-
+  nonaktif/hapus/setujui/tolak tetap semua di situ. String
+  "Kelola Akun Pelanggan" terverifikasi di exe server,
+  "Persetujuan akun baru" sudah tidak ada.
+- Layout Database sesudah dihapus: folder covers naik
+  (label y122, kotak y118, Cari/Buka y117), info Daftar game
+  + petunjuk "Akun: tombol Kelola Akun di Tagihan." y150,
+  kategori label y182, kotak kategori y202 tinggi 190 (dulu
+  78, lebih banyak baris kelihatan), combobox pilihan y200,
+  Tambah/Hapus Pilihan y232, catatan y268/286, impor/ekspor
+  kategori y398. Isi tab berakhir y424 < area 472, tanpa
+  scroll, tidak ada kontrol bertumpuk. Client: kategori/
+  pilihan/impor-ekspor tetap terkunci, covers terkunci.
+- Source sebelum edit src-plus-v28/, paket paket-plus-v29/.
+  Compile MinGW bersih server+client (warning lama
+  PlainMayShow/HasServerArg), strip, manifest PerMonitorV2
+  terverifikasi. Belum dites live di warnet.
+
+## v30 — kata blokir digabung satu daftar (14 Des 2026 01:47 WIB)
+- Ade: "gabungin aja ngapain ada 2 kl gw mau nambahin ya
+  tinggal nambahin". Kotak "Kata blokir" + "Kata blokir
+  tambahan" di tab Proteksi jadi SATU kotak tinggi
+  (460,60,165,186, label "Kata blokir (satu per baris):"),
+  satu pasang tombol Impor txt/Ekspor txt di bawahnya.
+- kata_blokir_gabung(): file lama kata-blokir.txt +
+  kata-blokir-tambahan.txt dua-duanya dibaca, komentar #/
+  baris kosong dilewati, dedup case-insensitive, urutan
+  kemunculan pertama dipertahankan. Isi kotak = gabungan itu.
+- Simpan Pengaturan menulis SATU file kata-blokir.txt lalu
+  kata_blokir_tambahan_hapus() menghapus file tambahan lama
+  (Data + sebelah exe) biar kata yang dihapus tidak hidup
+  lagi. Dialog Pengaturan Proteksi terpisah sama: daftarnya
+  memang sudah gabungan (prot_load_keywords), Simpan di situ
+  juga menghapus file tambahan lama.
+- prot_load_keywords tetap membaca dua file lama digabung
+  dedup, jadi sebelum Simpan pertama pun kata tambahan tetap
+  aktif. Migrasi file lama + daftar Kunci File tetap memuat
+  nama file tambahan (kalau masih ada, ikut terkunci).
+- Impor/ekspor txt daftar lain ID digeser -2 (6 daftar,
+  ST_IMPEXP0+0..11): kata blokir, daftar/kecuali 1-game,
+  kategori, mapping nama PC, lambang barang.
+- Catatan: baris komentar # di file lama tidak ditampilkan
+  lagi di kotak gabungan, jadi sesudah Simpan komentar itu
+  hilang dari kata-blokir.txt (kata-katanya tetap semua).
+- Source sebelum edit src-plus-v29/, paket paket-plus-v30/.
+  Compile MinGW bersih server+client (warning lama
+  PlainMayShow/HasServerArg), strip, build wajib
+  build/gamemenu-v11.res. Belum dites live di warnet.
+
+## v31 — hapus label petunjuk akun tab Database (14 Des 2026 01:51 WIB)
+- Ade: label "Akun: tombol Kelola Akun di Tagihan." di
+  Pengaturan tab Database "ga usah itu". Label mkLab(4,...)
+  325,150 dihapus, info Daftar game dilebarkan 300 -> 610
+  biar tidak ada ruang kosong bekas label. Layout lain tab
+  Database tidak berubah (covers y118, kategori y182/202,
+  pilihan baku kanan, impor/ekspor y398).
+- Dialog Kelola Akun Pelanggan tidak disentuh.
+- Source sebelum edit src-plus-v30/, paket paket-plus-v31/.
+  Compile MinGW bersih server+client (warning lama
+  PlainMayShow/HasServerArg), strip, build wajib
+  build/gamemenu-v11.res, string label terverifikasi tidak
+  ada di exe server, manifest PerMonitorV2 ada. Belum dites
+  live di warnet.
+
+## v32 — kotak isi teks berjalan (14 Des 2026 01:56 WIB)
+- Ade: checkbox "Tampilkan teks berjalan" — "nulisnya di
+  mana ini". Cek kode: isi ticker dari pengumuman.txt,
+  kotaknya "Isi PENGUMUMAN" di tab Panel Kiri, jauh dari
+  checkbox tab Umum dan hubungannya tidak kelihatan.
+- Kotak baru "Isi teks berjalan:" di tab Umum persis di
+  sebelah checkbox (wide UTF-8, maks 500 huruf). Simpan =
+  Data\teks-berjalan.txt di server, Terapkan langsung
+  tampil di strip, Batal pulihkan. Client kotak terkunci
+  menampilkan teks efektif dari server (jawaban PENGUMUMAN
+  yang sama, tanpa protokol baru).
+- Kosongkan kotak = teks berjalan ikut isi PENGUMUMAN
+  lagi seperti dulu. File ikut Kunci File + migrasi Data.
+- Source sebelum edit src-plus-v31/, paket paket-plus-v32/.
+  Compile MinGW bersih server+client (warning lama
+  PlainMayShow/HasServerArg), strip, build wajib
+  build/gamemenu-v11.res, manifest PerMonitorV2 ada.
+  Belum dites live di warnet.
+
+## v33 — barang lambang + kategori sinkron server ke client (14 Des 2026 02:05-02:06 WIB)
+- Screenshot Ade: daftar lambang ada Kopi=☕ tapi dropdown
+  Barang form Tagihan cuma Billing/Jajanan/Es. Akar: gabungan
+  nama lambang ke barang.txt cuma terjadi sekali pas Simpan
+  Pengaturan (v26); dropdown client diisi sekali pas dialog
+  dibuka dan tombol Muat Ulang tidak refresh Barang.
+- Fix barang: barang_load() sekarang selalu menggabung nama
+  dari daftar lambang tagihan.txt (sebelah exe + Data\) tiap
+  dipanggil — form Tambah server, BARANG_LIST ke client, dan
+  dialog Daftar Barang membaca gabungan segar. Simpan juga
+  menyamakan salinan barang.txt sebelah exe (tidak ada salinan
+  basi). Dropdown Barang server refresh tiap dibuka
+  (CBN_DROPDOWN, pilihan dipertahankan); client
+  client_barang_refresh() dari BARANG_LIST tiap dropdown
+  dibuka + tombol Muat Ulang + dialog dibuka.
+- Screenshot Ade: server kategori banyak tampil, client cuma
+  Offline/All/Online/Aplikasi. Akar: kategori pilihan memang
+  belum ada protokol server->client; client cuma baca
+  kategori.txt lokal kosong (batasan v18).
+- Fix kategori: protokol baru KATEGORI_LIST (KITEM ... + END),
+  server baca kategori.txt segar tiap request. Client cache
+  g_kategoriServer diisi pas refresh dari server (nyala/Muat
+  Ulang), refresh berkala latar, dan tiap dropdown kategori
+  dibuka; fill_categories client = kategori server + lokal.
+  Sesudah Pengaturan disimpan fill_categories+refilter jalan.
+  Server lama tanpa KATEGORI_LIST: cache lama tetap dipakai.
+- Catatan: hapus barang di dialog Daftar Barang tidak
+  menghapus nama yang masih ada di daftar lambang (lambang
+  yang menang, sesuai aturan nama lambang wajib masuk).
+- Source sebelum edit src-plus-v32/, paket paket-plus-v33/.
+  Compile MinGW bersih server+client (warning lama
+  PlainMayShow/HasServerArg), strip, build wajib
+  build/gamemenu-v11.res, manifest PerMonitorV2 ada, string
+  KATEGORI_LIST ada di kedua exe. Belum dites live di warnet.
+
+## v34 — simpan daftar lambang persisten, Jus tidak hilang (14 Des 2026 02:15-02:17 WIB)
+- Laporan Ade: nambahin Jus di daftar lambang tab Tagihan,
+  Simpan, dialog ketutup, buka lagi Jus tidak ada (screenshot
+  kotak cuma Jajanan/Es/Kopi, Billing juga tidak tampil).
+- Akar utama: baris lambang tanpa "=" (mis. "Jus<emoji>",
+  pola yang sama terlihat di screenshot "susu<emoji>" 01:01)
+  ditulis apa adanya pas Simpan lama, tapi baca ulang dialog
+  membuang baris tanpa "=" -> baris baru hilang sesudah
+  Simpan+buka lagi. Akar pendamping: default
+  Billing/Jajanan/Es cuma diisi kalau tagihan.txt kosong
+  TOTAL dan Simpan menulis isi kotak saja, jadi sekali
+  Billing kelewat dari kotak/file hilang permanen; dan
+  cfg_write_any membandingkan salinan Data\ padahal menulis
+  sebelah exe, jadi tulisan bisa dilewati kalau salinan
+  Data\ kebetulan sama (salinan exe yang dibaca dialog+bot
+  tetap basi).
+- Fix: lambang_parse_into() menerima baris tanpa "=" (nama =
+  bagian awal, sisa = emoji) dan menyimpannya normal sebagai
+  Nama=emoji; baca dialog menggabung semua nama lama dari
+  DUA salinan tagihan.txt (sebelah exe + Data\) dedup;
+  Simpan menggabung isi kotak + nama lama dedup (nilai kotak
+  menang, hapus sengaja dihormati kecuali Billing), Billing
+  default SELALU ada, dua salinan tagihan.txt disamakan,
+  lalu diverifikasi baca ulang (nama gabungan wajib ada,
+  kalau tidak gagal simpan dilaporkan, dialog tetap terbuka).
+  barang_load() + barang.txt selalu memuat Billing; nama
+  gabungan lambang ikut barang.txt. Bot (ChatGabung) juga
+  membaca baris tanpa "=" dan fallback Data\tagihan.txt.
+- Source sebelum edit src-plus-v33/, paket paket-plus-v34/.
+  Compile MinGW bersih server+client (warning lama
+  PlainMayShow/HasServerArg), strip, build wajib
+  build/gamemenu-v11.res, manifest PerMonitorV2 ada.
+  Belum dites live di warnet.
+
+## v35 — hapus barang/lambang hilang server+client, daftar lengkap, Muat Ulang cepat (14 Des 2026 02:28-02:29 WIB)
+- Laporan Ade: Jus sudah dihapus di server + Simpan, Muat
+  Ulang di client, dropdown Barang client masih ada Jus
+  (screenshot 02:28). Screenshot lain: daftar lambang cuma
+  Es/Kopi, Billing/Jajanan hilang lagi. Muat Ulang juga delay.
+- Akar Jus tidak hilang: Simpan Pengaturan menggabung
+  barang.txt lama UTUH tanpa kecuali (v26/v34 "isi lama tidak
+  hilang"), jadi nama yang dihapus sengaja dari daftar
+  lambang tetap tinggal di barang.txt server, barang_load()
+  membacanya, BARANG_LIST tetap mengirim Jus ke client.
+  Client refresh sebenarnya sudah mengganti isi dropdown,
+  tapi server masih mengirim Jus. Pendamping: barang_del
+  (dialog Daftar Barang) tidak menghapus baris lambang di
+  tagihan.txt, jadi barang_load() menghidupkannya lagi;
+  barang_save_locked cuma menulis salinan Data\, salinan
+  sebelah exe basi bisa menang lagi.
+- Akar Billing/Jajanan hilang dari kotak: nama yang cuma
+  tersisa di barang.txt tidak pernah ditampilkan lagi di
+  daftar lambang (gabungan v34 cuma dua salinan tagihan.txt).
+- Fix: Simpan mencatat nama yang dihapus sengaja (ada di
+  kotak awal, tidak ada di kotak akhir, kecuali Billing) dan
+  membuangnya juga dari barang.txt; barang_del/barang_rename
+  ikut menghapus/mengganti baris lambang di dua salinan
+  tagihan.txt (tagihan_lambang_ubah); barang_save_locked
+  menulis dua salinan barang.txt disamakan;
+  lambang_disk_gabung ikut menggabung nama dari dua salinan
+  barang.txt (emoji default per nama dikenal, lain paket)
+  jadi yang tidak dihapus Ade tidak hilang, dan hapus
+  sengaja dibersihkan dari dua file sekaligus jadi tidak
+  hidup lagi. Client: sesudah BARANG_LIST sukses, cache
+  barang.txt lokal client (Data\ + sebelah exe) dihapus,
+  daftar client hanya dari server.
+- Muat Ulang cepat: timeout LAN pendek+jelas di jalur Muat
+  Ulang (connect/HELLO 1200 ms, baris 2000 ms; dulu 3/3/5
+  dtk sinkron UI thread) buat LIST, KATEGORI_LIST,
+  BARANG_LIST; bitmap cover lama dipakai ulang per nama file
+  cover di net_fetch_list dan client_load_covers melewati
+  game yang bitmapnya sudah ada (dulu decode ulang semua
+  cover dari cache tiap Muat Ulang).
+- Source sebelum edit src-plus-v34/, paket paket-plus-v35/.
+  Compile MinGW bersih server+client (warning lama
+  PlainMayShow/HasServerArg), strip, build wajib
+  build/gamemenu-v11.res, manifest PerMonitorV2 ada di
+  kedua exe. Belum dites live di warnet.

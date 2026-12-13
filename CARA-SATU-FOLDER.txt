@@ -1,0 +1,21 @@
+SATU FOLDER SERVER + CLIENT - CARA AMAN
+=======================================
+Bisa satu folder berisi GameMenuPlusServer.exe +
+GameMenuPlusClient.exe + Data bersama, TAPI di PC server yang
+juga dipakai main jalankan SERVER-nya saja. Server itu sudah
+menu + chat operator sekaligus, jadi tidak perlu client di PC
+yang sama. Client exe di folder yang sama tinggal dicopy ke
+PC client lain.
+
+JANGAN jalankan server + client bersamaan dari folder yang sama:
+- Mutex GameMenu memang beda (server/client bisa bareng), tapi
+  mutex chat sama: chat yang jalan kedua akan mati sendiri.
+  Kalau client jalan duluan, chat server mati = Telegram dan
+  inbox chat tidak jalan. Itu bahaya.
+- Config bersama bentrok: nama-pc, chat-onoff, tampilan sama
+  untuk dua-duanya, tidak bisa dibedakan.
+- Data bersama: games.db, utang, log dibuka dua program
+  sekaligus, risiko terkunci/rusak.
+
+Jadi: satu folder = tempat simpan dua exe, yang jalan di PC
+server cukup server saja. PC client lain tetap folder sendiri.
