@@ -1,0 +1,7 @@
+/* GameMenu+ resource v11: ikon sama seperti sebelumnya (jn-logo.ico,
+   salinan dari gamemenu-github/icons) + manifest DPI awareness.
+   Dulu build memakai build/gamemenu.res (ikon saja, tanpa manifest),
+   jadi di scaling 125% DWM men-scale bitmap jendela dan strip
+   atas/bawah berkedip. Manifest: GameMenuPlus.manifest. */
+1 ICON "icons/jn-logo.ico"
+1 24 "GameMenuPlus.manifest"

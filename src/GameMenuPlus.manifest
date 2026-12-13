@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <assemblyIdentity version="1.0.0.0" name="JinkNet.GameMenuPlus"/>
+  <!-- v11 (13 Des 2026): PC-01 scaling Windows 125% custom, 1366x768.
+       Tanpa manifest DPI, DWM men-scale bitmap jendela (bitmap scaling)
+       dan strip atas/bawah berkedip tiap aktivasi/restore - program lama
+       dan gabungan sama-sama kena, config bersih, chat OFF tetap kedip.
+       PerMonitorV2 (fallback System di Windows lama) membuat Windows
+       TIDAK men-scale bitmap; program menggambar 1:1 piksel fisik.
+       Sengaja TANPA dependency Common Controls v6 supaya tampilan
+       kontrol tidak berubah dari versi sebelumnya. -->
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
+      <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2,System</dpiAwareness>
+    </windowsSettings>
+  </application>
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application>
+      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>
+      <supportedOS Id="{1f676c76-80e1-4239-95bb-83d0f6d0da78}"/>
+    </application>
+  </compatibility>
+</assembly>
