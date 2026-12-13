@@ -1,0 +1,7 @@
+# Tagihan - contoh kosongan, satu isi per baris
+# format=detail atau ringkas
+format=ISI detail ATAU ringkas DISINI
+# Lambang barang: Nama=emoji, contoh palsu di bawah
+Billing=ISI EMOJI DISINI
+Jajanan=ISI EMOJI DISINI
+Es=ISI EMOJI DISINI
