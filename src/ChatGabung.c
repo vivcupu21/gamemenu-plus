@@ -64,7 +64,7 @@
  *    ketimpa waktu extract-all — yang ada telegram.txt.contoh.
  *  - VERSI 5 (2 Des 2026, malam): PERBAIKAN BUG TERIMA PESAN di folder
  *    bersama. Kalau folder program dipakai bareng beberapa PC client
- *    (diskless, C:\Chat-JinkNet yang sama), file state yang dulu
+ *    (diskless, F:\Aoo\Chat-JinkNet yang sama), file state yang dulu
  *    SATU untuk semua PC (last-update.txt, last-pc.txt, ChatClient.lock)
  *    sekarang PER-PC: last-update-PC_01.txt, last-pc-PC_01.txt,
  *    ChatClient-PC_01.lock. Satu PC tidak bisa lagi memajukan offset
@@ -101,10 +101,10 @@
  *  - VERSI 7 (2 Des 2026, malam): SATU PERUBAHAN — lokasi + isi mode.txt.
  *    Server Ade di-Deep Freeze: drive C: direset tiap restart, jadi
  *    mode.txt v6 di C:\Chat-JinkNet\ hilang dan server balik jadi CLIENT.
- *    v7: mode.txt PINDAH ke folder exe (C:\Chat-JinkNet\mode.txt,
+ *    v7: mode.txt PINDAH ke folder exe (F:\Aoo\Chat-JinkNet\mode.txt,
  *    folder yang sama dengan ChatClient.exe — aman dari Deep Freeze)
  *    dan isinya BUKAN lagi "server", melainkan NAMA KOMPUTER server
- *    (mis. NAMA-PC-SERVER). Tiap instance membandingkan isi file itu
+ *    (mis. DESKTOP-EA41PA0). Tiap instance membandingkan isi file itu
  *    (trim + case-insensitive) dengan nama komputernya sendiri: cocok =
  *    SERVER, tidak cocok / file tidak ada = CLIENT. Karena folder exe
  *    dipakai bersama semua PC, file mode.txt yang sama dibaca semua
@@ -114,7 +114,7 @@
  *    lastPc, NO_PROXY, "[PC xx] " — TIDAK BERUBAH.
  *  - VERSI 8 (2 Des 2026, malam): DUA PERUBAHAN — argumen "server" +
  *    log diagnosis MODE. mode.txt ternyata rapuh di lapangan (server
- *    tetap CLIENT walau mode.txt sudah berisi NAMA-PC-SERVER — entah
+ *    tetap CLIENT walau mode.txt sudah berisi DESKTOP-EA41PA0 — entah
  *    ada karakter tersembunyi, atau nama komputer yang terbaca berbeda).
  *    v8: (1) jalankan exe dengan argumen "server"
  *    (ChatClient.exe server) = SERVER langsung, tanpa peduli mode.txt;
@@ -360,6 +360,8 @@
 #include <ctype.h>
 #include <stdarg.h>
 #include <time.h>
+#include <io.h> /* v54 _open_osfhandle fallback tmpfile %TEMP% */
+#include <fcntl.h> /* v54 _O_BINARY */
 
 #ifndef EM_SETCUEBANNER
 #define EM_SETCUEBANNER 0x1501
@@ -379,7 +381,7 @@
 #define CALL_INTERVAL_DEFAULT 5  /* v14.12: jeda ring bawaan (detik), terbukti bunyi terus */
 #define CALL_INTERVAL_MIN 3      /* v14.11: interval terkecil yang valid */
 #define CALL_INTERVAL_MAX 30     /* v14.11: interval terbesar yang valid */
-#define CALL_MAX_SEND_CAP 20     /* v14.11: maks ring = 60/interval, dibatasi ini */
+#define CALL_MAX_SEND_CAP 64     /* v44: server simpan ring semua client (per panggilan maks 20 dari UI) */
 #define CALL_TIMEOUT_SEC 60     /* berhenti sesudah 1 menit */
 #define CALL_COOLDOWN_SEC 30    /* tombol nonaktif sesudah berhenti */
 #define FAB_SIZE 56
@@ -445,6 +447,8 @@ static void HandleUtangCommand(const wchar_t *textW);
 static long DeliverRouted(int isPopup, const wchar_t *target, const wchar_t *text);
 /* v6: baca inbox file (CLIENT). */
 static void InboxPoll(void);
+/* v44: antrean kirim membawa nama PC pengirim (client -> server /kirim). */
+static void QueueSendKindPc(const wchar_t *text, int kind, const wchar_t *pc);
 
 /* --- global UI (hanya disentuh thread UI, kecuali yang ditandai) --------- */
 static HINSTANCE g_hInst;
@@ -478,11 +482,14 @@ static HANDLE g_hSendEvent = NULL;
 static CRITICAL_SECTION g_csSend;
 static wchar_t g_sendQ[MAX_SENDQ][MAX_TEXT + 1];
 static int g_sendKind[MAX_SENDQ]; /* v14.9: jenis per slot, CS sama */
+static wchar_t g_sendQPc[MAX_SENDQ][64]; /* v44: PC pengirim per slot */
 static int g_sendHead = 0, g_sendTail = 0, g_sendCount = 0;
 /* v14.12: semua message_id ring panggilan yang masih hidup di
  * chat Ade (numpuk selama panggilan supaya bunyi berulang,
  * dihapus sekaligus saat CALLEND). Hanya disentuh thread worker. */
 static long long g_ringMsgIds[CALL_MAX_SEND_CAP];
+static wchar_t g_ringPc[CALL_MAX_SEND_CAP][64]; /* v44: ring milik PC mana (server) */
+static long long g_ringTime[CALL_MAX_SEND_CAP];  /* v44: unix time ring terkirim */
 static int g_ringMsgCount = 0;
 static wchar_t g_exeDir[MAX_PATH] = L"";
 static long long g_offset = -1;     /* -1 = belum bootstrap */
@@ -624,17 +631,152 @@ static void UrlEncode(const char *src, char *dst, int dstSize) {
     dst[j] = '\0';
 }
 
+/* v52: file config terkunci deny-read (R,W,D). Program baca:
+ * cabut deny file itu sebentar, buka, pasang deny lagi selagi
+ * handle terbuka. User biasa tetap tidak bisa buka/edit/hapus;
+ * admin tetap bisa bobol (jujur, bukan enkripsi). */
+static void CfgIcaclsW(const wchar_t *path, int deny) {
+    wchar_t cmd[1200];
+    STARTUPINFOW si; PROCESS_INFORMATION pi;
+    wsprintfW(cmd, L"cmd.exe /c icacls \"%s\" %s >nul 2>&1", path,
+              deny ? L"/deny *S-1-1-0:(R,W,D)" : L"/remove:d *S-1-1-0");
+    ZeroMemory(&si, sizeof(si)); si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESHOWWINDOW; si.wShowWindow = SW_HIDE;
+    ZeroMemory(&pi, sizeof(pi));
+    if (CreateProcessW(NULL, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW,
+                       NULL, NULL, &si, &pi)) {
+        WaitForSingleObject(pi.hProcess, 5000);
+        CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+    }
+}
 /* Baca seluruh isi file teks (UTF-8, BOM di-skip) ke buffer. 0 = gagal. */
+/* v53 CPU: cache isi file per path (kunci mtime+ukuran). Dulu
+ * ReadConfig tiap poll 2 dtk membaca ~6 file terkunci, tiap baca
+ * spawn cmd+icacls 2x (CPU naik 4%). Isi berubah = mtime/ukuran
+ * beda = baca ulang, jadi ganti config tetap langsung berlaku. */
+#define RTF_CACHE_MAX 24
+static struct { wchar_t path[MAX_PATH]; unsigned long long mtime, size;
+                char *isi; size_t len; } g_rtfCache[RTF_CACHE_MAX];
+static int g_rtfCacheN = 0;
+static SRWLOCK g_rtfLock = SRWLOCK_INIT;
 static int ReadTextFileW(const wchar_t *path, char *out, int outSize) {
+    WIN32_FILE_ATTRIBUTE_DATA fad;
+    int statOk = GetFileAttributesExW(path, GetFileExInfoStandard, &fad) &&
+                 !(fad.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY);
+    unsigned long long mt = 0, sz = 0;
+    if (statOk) {
+        mt = ((unsigned long long)fad.ftLastWriteTime.dwHighDateTime << 32) |
+             fad.ftLastWriteTime.dwLowDateTime;
+        sz = ((unsigned long long)fad.nFileSizeHigh << 32) | fad.nFileSizeLow;
+        AcquireSRWLockShared(&g_rtfLock);
+        for (int i = 0; i < g_rtfCacheN; i++) {
+            if (wcscmp(g_rtfCache[i].path, path) == 0 &&
+                g_rtfCache[i].mtime == mt && g_rtfCache[i].size == sz) {
+                size_t n = g_rtfCache[i].len;
+                if (n > (size_t)outSize - 1) n = (size_t)outSize - 1;
+                memcpy(out, g_rtfCache[i].isi, n);
+                out[n] = '\0';
+                ReleaseSRWLockShared(&g_rtfLock);
+                if (n >= 3 && (unsigned char)out[0] == 0xEF &&
+                    (unsigned char)out[1] == 0xBB && (unsigned char)out[2] == 0xBF)
+                    memmove(out, out + 3, n - 2);
+                return 1;
+            }
+        }
+        ReleaseSRWLockShared(&g_rtfLock);
+    }
     FILE *f = _wfopen(path, L"rb");
+    if (!f && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES) {
+        /* v53 audit v52: utak-atik deny HANYA kalau marker
+         * config-lock.txt ada + basename di daftar kunci, supaya
+         * file yang gagal dibuka sebab lain tidak ikut terkunci. */
+        static const wchar_t *kunci[] = {
+            L"tampilan.txt", L"skin.txt", L"harga.txt", L"pengumuman.txt",
+            L"proteksi.txt", L"kata-blokir.txt", L"kata-blokir-tambahan.txt",
+            L"kecuali-1game.txt", L"daftar-game.txt", L"password.txt",
+            L"barang.txt", L"akun.txt", L"akun_pending.txt", L"pc-nama.txt",
+            L"qris.png", L"qris.jpg", L"qris.jpeg", L"telegram.txt",
+            L"server.txt", L"nama-pc.txt", L"nama-operator.txt", L"mode.txt",
+            L"chat-onoff.txt", L"call-interval.txt", L"utang-path.txt",
+            L"tagihan.txt", L"inbox-port.txt", L"kategori.txt",
+            L"covers-path.txt", L"teks-berjalan.txt", NULL };
+        const wchar_t *base = wcsrchr(path, L'\\');
+        base = base ? base + 1 : path;
+        int diDaftar = 0;
+        for (int i = 0; kunci[i]; i++)
+            if (_wcsicmp(base, kunci[i]) == 0) diDaftar = 1;
+        wchar_t marker[MAX_PATH];
+        wsprintfW(marker, L"%s\\config-lock.txt", g_exeDir);
+        if (diDaftar &&
+            GetFileAttributesW(marker) != INVALID_FILE_ATTRIBUTES) {
+            CfgIcaclsW(path, 0);
+            f = _wfopen(path, L"rb");
+            CfgIcaclsW(path, 1);
+        }
+    }
     if (!f) return 0;
     size_t n = fread(out, 1, (size_t)outSize - 1, f);
     fclose(f);
+    if (statOk) {
+        AcquireSRWLockExclusive(&g_rtfLock);
+        int idx = -1;
+        for (int i = 0; i < g_rtfCacheN; i++)
+            if (wcscmp(g_rtfCache[i].path, path) == 0) idx = i;
+        if (idx < 0 && g_rtfCacheN < RTF_CACHE_MAX) idx = g_rtfCacheN++;
+        if (idx >= 0) {
+            char *isi = (char *)malloc(n + 1);
+            if (isi) {
+                memcpy(isi, out, n); isi[n] = '\0';
+                free(g_rtfCache[idx].isi);
+                wcsncpy(g_rtfCache[idx].path, path, MAX_PATH - 1);
+                g_rtfCache[idx].path[MAX_PATH - 1] = L'\0';
+                g_rtfCache[idx].mtime = mt; g_rtfCache[idx].size = sz;
+                g_rtfCache[idx].isi = isi; g_rtfCache[idx].len = n;
+            }
+        }
+        ReleaseSRWLockExclusive(&g_rtfLock);
+    }
     out[n] = '\0';
     if (n >= 3 && (unsigned char)out[0] == 0xEF &&
         (unsigned char)out[1] == 0xBB && (unsigned char)out[2] == 0xBF)
         memmove(out, out + 3, n - 2);
     return 1;
+}
+
+/* v54 B3: buka file config terkunci buat dibaca fgets seperti
+ * biasa. Dulu utang-path.txt/pc-nama.txt/tagihan.txt dibaca
+ * _wfopen polos: sesudah relock deny-read, bacaan gagal/kosong
+ * (path utang jatuh default, nama PC balik IP, format tagihan
+ * balik default). Sekarang isi diambil lewat ReadTextFileW
+ * (cache + cabut/pasang deny per file) lalu disalin ke tmpfile;
+ * tmpfile msvcrt bisa gagal di root CWD user biasa, fallback
+ * %TEMP% FILE_FLAG_DELETE_ON_CLOSE (sama B2 GameMenu). */
+static FILE *CfgFopenBacaW(const wchar_t *path) {
+    size_t cap = 1024 * 1024;
+    char *buf = (char *)malloc(cap);
+    FILE *t;
+    if (!buf) return NULL;
+    if (!ReadTextFileW(path, buf, (int)cap)) { free(buf); return NULL; }
+    t = tmpfile();
+    if (!t) {
+        wchar_t dir[MAX_PATH], tmp[MAX_PATH];
+        DWORD dn = GetTempPathW(MAX_PATH, dir);
+        if (dn && dn < MAX_PATH && GetTempFileNameW(dir, L"gmp", 0, tmp)) {
+            HANDLE h = CreateFileW(tmp, GENERIC_READ | GENERIC_WRITE, 0,
+                NULL, CREATE_ALWAYS,
+                FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, NULL);
+            if (h != INVALID_HANDLE_VALUE) {
+                int fd = _open_osfhandle((intptr_t)h, _O_BINARY);
+                if (fd >= 0) t = _fdopen(fd, "w+b");
+                else CloseHandle(h);
+            }
+        }
+    }
+    if (!t) { free(buf); return NULL; }
+    fwrite(buf, 1, strlen(buf), t);
+    free(buf);
+    rewind(t);
+    return t;
 }
 
 /* Ambil baris ke-idx (0-based) dari buffer, di-trim. 0 = tidak ada. */
@@ -719,7 +861,7 @@ static void ChatLoadOnOff(void) {
 
 /* --- nama file state PER-PC (v5) -------------------------------------------
  * Folder program bisa dipakai BERSAMA beberapa PC client (diskless,
- * C:\Chat-JinkNet yang sama). File state yang dulu SATU untuk semua
+ * F:\Aoo\Chat-JinkNet yang sama). File state yang dulu SATU untuk semua
  * PC (last-update.txt, last-pc.txt, ChatClient.lock) jadi rebutan:
  * PC 02 memajukan offset bersama -> update yang ditujukan ke PC 01
  * tidak pernah dilihat PC 01 (hilang); PC 02 juga membaca lastPc PC 01
@@ -809,8 +951,8 @@ static void InitPcTag(void) {
 }
 
 /* Mode SERVER/CLIENT (v7): baca mode.txt dari FOLDER EXE (folder yang
- * sama dengan ChatClient.exe, mis. C:\Chat-JinkNet\mode.txt).
- * Isinya NAMA KOMPUTER server (mis. NAMA-PC-SERVER), di-trim +
+ * sama dengan ChatClient.exe, mis. F:\Aoo\Chat-JinkNet\mode.txt).
+ * Isinya NAMA KOMPUTER server (mis. DESKTOP-EA41PA0), di-trim +
  * dibandingkan case-insensitive dengan nama komputer mesin ini
  * (GetComputerNameW). Cocok = SERVER (satu-satunya poller getUpdates).
  * Tidak cocok / file tidak ada / kosong = CLIENT (baca inbox file,
@@ -955,8 +1097,11 @@ static void ReadConfig(void) {
 
     ResolvePcName(pcNew); /* v5: logika yang sama, dipakai juga InitPcTag */
 
+    /* v44: token Telegram HANYA di server. Client tidak membaca
+     * telegram.txt sama sekali (file itu boleh dihapus dari folder
+     * client); kirim chat/ring client lewat server (GET /kirim). */
     BuildPath(L"telegram.txt", path);
-    if (ReadTextFileW(path, buf, sizeof(buf))) {
+    if (g_isServer && ReadTextFileW(path, buf, sizeof(buf))) {
         /* v15: baris 1 token + baris 2 chat id, masing-masing boleh
          * plain atau ENC1:<hex XOR "GameMenuPlus">; decode dulu,
          * baru validasi di bawah. */
@@ -967,14 +1112,37 @@ static void ReadConfig(void) {
         DecodeEnc1InPlace(line);
         snprintf(idNew, sizeof(idNew), "%s", line);
     }
-    cfgNew = TokenValid(tokNew) && ChatIdValid(idNew);
+    /* v47: salinan sebelah exe kosong/invalid (mis. ketimpa kosong
+     * saat Simpan Pengaturan) tapi Data\telegram.txt masih valid
+     * -> pakai salinan Data, poll jangan mati. */
+    if (g_isServer && !(TokenValid(tokNew) && ChatIdValid(idNew))) {
+        wchar_t dpath[MAX_PATH];
+        char dbuf[1024], dline[512], dtok[256] = "", did[64] = "";
+        wsprintfW(dpath, L"%s\\Data\\telegram.txt", g_exeDir);
+        if (ReadTextFileW(dpath, dbuf, sizeof(dbuf))) {
+            GetLine(dbuf, 0, dline, sizeof(dline));
+            DecodeEnc1InPlace(dline);
+            snprintf(dtok, sizeof(dtok), "%s", dline);
+            GetLine(dbuf, 1, dline, sizeof(dline));
+            DecodeEnc1InPlace(dline);
+            snprintf(did, sizeof(did), "%s", dline);
+            if (TokenValid(dtok) && ChatIdValid(did)) {
+                strcpy(tokNew, dtok);
+                strcpy(idNew, did);
+                if (!g_wConfigured)
+                    LogDiag("CONFIG: telegram.txt sebelah exe kosong/invalid, pakai Data\\telegram.txt");
+            }
+        }
+    }
+    cfgNew = g_isServer ? (TokenValid(tokNew) && ChatIdValid(idNew)) : 1;
 
     if (strcmp(tokNew, g_wToken) != 0 || strcmp(idNew, g_wChatId) != 0 ||
         wcscmp(opNew, g_wOpName) != 0 || wcscmp(pcNew, g_wPcName) != 0 ||
         cfgNew != g_wConfigured) {
         if (cfgNew != g_wConfigured) /* v4: cuma log saat status berubah */
             LogDiag("CONFIG: token/chat id %s",
-                    cfgNew ? "OK" : "KOSONG/INVALID - pesan tidak masuk/keluar");
+                    !g_isServer ? "client via server (tanpa telegram.txt)"
+                    : cfgNew ? "OK" : "KOSONG/INVALID - pesan tidak masuk/keluar");
         strcpy(g_wToken, tokNew);
         strcpy(g_wChatId, idNew);
         wcscpy(g_wOpName, opNew);
@@ -1909,7 +2077,7 @@ static int HttpSendAll(SOCKET s, const char *buf, size_t len) {
 /* Baca satu request HTTP (sampai \r\n\r\n atau buffer penuh) lalu jawab.
  * Hanya GET /ping dan GET /inbox?pc=<TAG>&off=<N> yang dilayani. */
 static void HttpHandleInboxConn(SOCKET cs) {
-    char req[4096];
+    char req[16384]; /* v44: /kirim teks panjang url-encoded */
     int got = 0;
     for (;;) {
         int n = recv(cs, req + got, (int)sizeof(req) - 1 - got, 0);
@@ -1920,8 +2088,8 @@ static void HttpHandleInboxConn(SOCKET cs) {
         if (got >= (int)sizeof(req) - 1) break; /* header terlalu besar */
     }
     {
-        char method[16] = "", target[1024] = "";
-        if (sscanf(req, "%15s %1023s", method, target) != 2) {
+        char method[16] = "", target[12288] = "";
+        if (sscanf(req, "%15s %12287s", method, target) != 2) {
             const char *r = "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
             HttpSendAll(cs, r, strlen(r));
             return;
@@ -1968,6 +2136,76 @@ static void HttpHandleInboxConn(SOCKET cs) {
                 f = _wfopen(path, L"wb"); /* truncate ke 0 byte */
                 if (f) fclose(f);
                 LogDiag("INBOX CLEAR: %s (minta client, file inbox dikosongkan)", pc);
+            }
+            {
+                const char *r = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK";
+                HttpSendAll(cs, r, strlen(r));
+            }
+            return;
+        }
+
+        if (strncmp(target, "/kirim", 6) == 0 && (target[6] == '\0' || target[6] == '?')) {
+            /* v44: client kirim chat/ring/callend lewat server supaya
+             * token Telegram cukup di server. GET /kirim?pc=<PC>&
+             * kind=normal|ring|callend&text=<url-encoded utf8>.
+             * Server mengantre dengan nama PC pengirim; PollThread
+             * server yang sendMessage/deleteMessage pakai tokennya. */
+            char pcEnc[256] = "", kindS[16] = "", textEnc[8192] = "";
+            const char *q = strchr(target, '?');
+            if (q) {
+                const char *names[3] = {"pc=", "kind=", "text="};
+                char *dsts[3] = {pcEnc, kindS, textEnc};
+                int caps[3] = {(int)sizeof(pcEnc), (int)sizeof(kindS), (int)sizeof(textEnc)};
+                int k;
+                q++;
+                for (k = 0; k < 3; k++) {
+                    const char *pp = strstr(q, names[k]);
+                    if (pp && (pp == q || pp[-1] == '&')) {
+                        int i = 0;
+                        pp += strlen(names[k]);
+                        while (*pp && *pp != '&' && i + 1 < caps[k])
+                            dsts[k][i++] = *pp++;
+                        dsts[k][i] = '\0';
+                    }
+                }
+            }
+            {
+                /* url-decode %XX dan + -> utf8, lalu ke wide */
+                char pcUtf8[256], textUtf8[8192];
+                wchar_t pcW[64], textW[MAX_TEXT + 1];
+                int kind = SENDQ_NORMAL, okReq = 1;
+                const char *srcs[2] = {pcEnc, textEnc};
+                char *outs[2] = {pcUtf8, textUtf8};
+                int ocaps[2] = {(int)sizeof(pcUtf8), (int)sizeof(textUtf8)};
+                int k;
+                for (k = 0; k < 2; k++) {
+                    int i = 0, j = 0;
+                    while (srcs[k][i] && j + 1 < ocaps[k]) {
+                        if (srcs[k][i] == '%' && isxdigit((unsigned char)srcs[k][i+1]) &&
+                            isxdigit((unsigned char)srcs[k][i+2])) {
+                            char hx[3] = {srcs[k][i+1], srcs[k][i+2], '\0'};
+                            outs[k][j++] = (char)strtol(hx, NULL, 16);
+                            i += 3;
+                        } else if (srcs[k][i] == '+') {
+                            outs[k][j++] = ' '; i++;
+                        } else outs[k][j++] = srcs[k][i++];
+                    }
+                    outs[k][j] = '\0';
+                }
+                if (strcmp(kindS, "ring") == 0) kind = SENDQ_RING;
+                else if (strcmp(kindS, "callend") == 0) kind = SENDQ_CALLEND;
+                else if (kindS[0] && strcmp(kindS, "normal") != 0) okReq = 0;
+                Utf8ToWide(pcUtf8, pcW, 64); TrimW(pcW);
+                Utf8ToWide(textUtf8, textW, MAX_TEXT + 1);
+                if (!pcW[0]) okReq = 0;
+                if (kind == SENDQ_NORMAL && !textW[0]) okReq = 0;
+                if (!okReq) {
+                    const char *r = "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                    HttpSendAll(cs, r, strlen(r));
+                    return;
+                }
+                QueueSendKindPc(textW, kind, pcW);
+                LogDiag("KIRIM VIA SERVER: pc=%s kind=%s", pcUtf8, kindS[0] ? kindS : "normal");
             }
             {
                 const char *r = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK";
@@ -2642,6 +2880,111 @@ static int DeleteTelegramMessage(long long msgId) {
     return ok;
 }
 
+/* v43 (14 Des 2026): ring miscall tidak kehapus (screenshot Ade
+ * 04:04 WIB, 8x [PC-10] MINTA PANGGILAN menumpuk). Akar: id ring
+ * cuma disimpan di memori (g_ringMsgIds); program ditutup /
+ * exe diganti / restart di tengah panggilan = id hilang, CALLEND
+ * tidak pernah jalan, ring nyangkut selamanya. Sekarang id ring
+ * ditulis ke ring-ids.txt sebelah exe tiap ring terkirim; saat
+ * worker start, sisa id di file itu dihapus semua (pembersihan
+ * ring yatim). Hapus gagal dicoba ulang 3x dan id yang tetap
+ * gagal DISIMPAN lagi ke file (dicoba lagi start berikutnya),
+ * tidak dibuang diam-diam. */
+static void RingIdsSave(void) {
+    wchar_t path[MAX_PATH];
+    FILE *f;
+    int i;
+    BuildPath(L"ring-ids.txt", path);
+    if (g_ringMsgCount <= 0) { DeleteFileW(path); return; }
+    f = _wfopen(path, L"w");
+    if (!f) {
+        LogDiag("PANGGILAN ring-ids.txt gagal ditulis (%d id)", g_ringMsgCount);
+        return;
+    }
+    for (i = 0; i < g_ringMsgCount; i++) {
+        char pcUtf8[128];
+        WideToUtf8(g_ringPc[i], pcUtf8, sizeof(pcUtf8));
+        fprintf(f, "%lld\t%s\n", g_ringMsgIds[i], pcUtf8); /* v44 */
+    }
+    fclose(f);
+}
+
+/* Hapus ring yang tercatat (memori), retry 3x per id. pcFilter
+ * NULL/kosong = semua PC; selain itu hanya ring PC itu (v44:
+ * CALLEND dari satu client tidak menghapus ring client lain).
+ * Id yang tetap gagal dipertahankan di memori + file. */
+static void RingDeleteAllPc(const char *why, const wchar_t *pcFilter) {
+    int i, attempt, delOk = 0, total = g_ringMsgCount, keep = 0, matched = 0;
+    if (total <= 0) { RingIdsSave(); return; }
+    for (i = 0; i < total; i++) {
+        if (pcFilter && pcFilter[0] && _wcsicmp(g_ringPc[i], pcFilter) != 0) {
+            g_ringMsgIds[keep] = g_ringMsgIds[i];
+            wcscpy(g_ringPc[keep], g_ringPc[i]);
+            g_ringTime[keep] = g_ringTime[i];
+            keep++;
+            continue;
+        }
+        matched++;
+        int ok = 0;
+        for (attempt = 0; attempt < 3 && !ok; attempt++) {
+            if (attempt > 0) Sleep(500);
+            ok = DeleteTelegramMessage(g_ringMsgIds[i]);
+        }
+        if (ok) delOk++;
+        else {
+            LogDiag("PANGGILAN ring id=%lld gagal dihapus 3x (%s)",
+                    g_ringMsgIds[i], why);
+            g_ringMsgIds[keep] = g_ringMsgIds[i];
+            wcscpy(g_ringPc[keep], g_ringPc[i]);
+            g_ringTime[keep] = g_ringTime[i];
+            keep++;
+        }
+    }
+    g_ringMsgCount = keep;
+    RingIdsSave();
+    LogDiag("PANGGILAN akhir (%s): hapus %d ring (%d ok, %d gagal disimpan)",
+            why, matched, delOk, keep);
+}
+
+static void RingDeleteAll(const char *why) { RingDeleteAllPc(why, NULL); }
+
+/* Start worker: bersihkan ring yatim dari sesi sebelumnya. */
+static void RingCleanupLeftover(void) {
+    wchar_t path[MAX_PATH];
+    char buf[4096], *p;
+    int n = 0;
+    BuildPath(L"ring-ids.txt", path);
+    if (!ReadTextFileW(path, buf, sizeof(buf))) return;
+    p = buf;
+    while (*p && n < CALL_MAX_SEND_CAP) {
+        char *end, *eol;
+        long long id = strtoll(p, &end, 10);
+        if (end == p) break;
+        eol = end;
+        while (*eol && *eol != '\n' && *eol != '\r') eol++;
+        if (id > 0) {
+            g_ringMsgIds[n] = id;
+            g_ringPc[n][0] = L'\0';
+            g_ringTime[n] = 0;
+            if (*end == '\t' && eol > end + 1) { /* v44: kolom PC */
+                char pcUtf8[128];
+                int len = (int)(eol - (end + 1));
+                if (len > 127) len = 127;
+                memcpy(pcUtf8, end + 1, (size_t)len);
+                pcUtf8[len] = '\0';
+                Utf8ToWide(pcUtf8, g_ringPc[n], 64);
+            }
+            n++;
+        }
+        p = eol;
+        while (*p == '\n' || *p == '\r') p++;
+    }
+    if (n <= 0) { DeleteFileW(path); return; }
+    g_ringMsgCount = n;
+    LogDiag("PANGGILAN ring yatim dari sesi lalu: %d, dihapus", n);
+    RingDeleteAll("start");
+}
+
 /* ============================================================================
  * v14.6: KONTROL BUKU UTANG GAMEMENU DARI TELEGRAM (perintah /utang).
  * Ade minta 13 Des 2026: semua perintah buku utang bisa dari bot.
@@ -2657,7 +3000,7 @@ static int DeleteTelegramMessage(long long msgId) {
  * 127.0.0.1:18899 kirim "UTANG_LIST\n" supaya edit tidak tertimpa.
  * Path file: utang-path.txt di sebelah exe kalau ada; kalau tidak,
  * Data\utang.txt di folder exe gabungan sendiri (GameMenu+ v2:
- * server di C:\GameMenuPlus), lalu utang.txt di sebelah exe — yang
+ * server di F:\GameMenuPlus), lalu utang.txt di sebelah exe — yang
  * pertama ada. TIDAK ada lagi kandidat path D: lama. File TIDAK dibuat sembarangan di kandidat (bisa jadi
  * buku utang kedua yang kosong); hanya dibuat kalau utang-path.txt
  * eksplisit menunjuk path itu dan perintahnya tambah.
@@ -3057,7 +3400,7 @@ static int UtangResolvePath(wchar_t *out, int outSize, int *fromConfig) {
     *fromConfig = 0;
     out[0] = L'\0';
     BuildPath(L"utang-path.txt", cfgPath);
-    fp = _wfopen(cfgPath, L"rb");
+    fp = CfgFopenBacaW(cfgPath); /* v54 B3 */
     if (fp) {
         char line[1024];
         while (fgets(line, sizeof(line), fp)) {
@@ -3174,7 +3517,7 @@ static int UtangLoadPcNama(const wchar_t *utangPath, PcNama *map, int maxMap) {
     if (!slash) slash = wcsrchr(path, L'/');
     if (slash) wcscpy(slash + 1, L"pc-nama.txt");
     else wcscpy(path, L"pc-nama.txt");
-    fp = _wfopen(path, L"rb");
+    fp = CfgFopenBacaW(path); /* v54 B3 pc-nama.txt */
     if (!fp) return 0;
     while (n < maxMap && fgets(line, sizeof(line), fp)) {
         char *eq = strchr(line, '=');
@@ -3300,10 +3643,10 @@ static void TagihanLoadCfg(TagihanCfg *cfg) {
     TagihanSetLambang(cfg, "Jajanan", "\xF0\x9F\x8D\xBF");
     TagihanSetLambang(cfg, "Es", "\xF0\x9F\xA7\x8A");
     BuildPath(L"tagihan.txt", path);
-    fp = _wfopen(path, L"rb");
+    fp = CfgFopenBacaW(path); /* v54 B3 */
     if (!fp) {                  /* v34 fallback salinan Data\ */
         BuildPath(L"Data\\tagihan.txt", path);
-        fp = _wfopen(path, L"rb");
+        fp = CfgFopenBacaW(path);
     }
     if (!fp) return;            /* tidak ada file = semua default */
     while (fgets(line, sizeof(line), fp)) {
@@ -4079,11 +4422,13 @@ static void HandleUtangCommand(const wchar_t *textW) {
 }
 
 /* --- antrean kirim (UI -> worker) ---------------------------------------- */
-static void QueueSendKind(const wchar_t *text, int kind) {
+static void QueueSendKindPc(const wchar_t *text, int kind, const wchar_t *pc) {
     EnterCriticalSection(&g_csSend);
     if (g_sendCount < MAX_SENDQ) {
         wcscpy(g_sendQ[g_sendTail], text);
         g_sendKind[g_sendTail] = kind;
+        wcsncpy(g_sendQPc[g_sendTail], pc ? pc : L"", 63);
+        g_sendQPc[g_sendTail][63] = L'\0';
         g_sendTail = (g_sendTail + 1) % MAX_SENDQ;
         g_sendCount++;
         SetEvent(g_hSendEvent);
@@ -4091,22 +4436,61 @@ static void QueueSendKind(const wchar_t *text, int kind) {
     LeaveCriticalSection(&g_csSend);
 }
 
+static void QueueSendKind(const wchar_t *text, int kind) {
+    QueueSendKindPc(text, kind, g_wPcName);
+}
+
 static void QueueSend(const wchar_t *text) {
     QueueSendKind(text, SENDQ_NORMAL);
 }
 
-static int DequeueSend(wchar_t *out, int *outKind) {
+static int DequeueSendPc(wchar_t *out, int *outKind, wchar_t *outPc) {
     int got = 0;
     EnterCriticalSection(&g_csSend);
     if (g_sendCount > 0) {
         wcscpy(out, g_sendQ[g_sendHead]);
         if (outKind) *outKind = g_sendKind[g_sendHead];
+        if (outPc) wcscpy(outPc, g_sendQPc[g_sendHead]);
         g_sendHead = (g_sendHead + 1) % MAX_SENDQ;
         g_sendCount--;
         got = 1;
     }
     LeaveCriticalSection(&g_csSend);
     return got;
+}
+
+static int DequeueSend(wchar_t *out, int *outKind) {
+    return DequeueSendPc(out, outKind, NULL);
+}
+
+/* v44: client kirim lewat server (token hanya di server).
+ * GET /kirim?pc=&kind=&text= ke inbox HTTP server. 1 = server terima. */
+static int ClientSendViaServer(const wchar_t *text, int kind) {
+    char pcUtf8[128], textUtf8[4096], pcEnc[384], textEnc[8192];
+    wchar_t objPath[9216];
+    char *body;
+    size_t n = 0;
+    long long startOff = 0;
+    const wchar_t *kindS = kind == SENDQ_RING ? L"ring"
+                      : kind == SENDQ_CALLEND ? L"callend" : L"normal";
+    WideToUtf8(g_wPcName, pcUtf8, sizeof(pcUtf8));
+    WideToUtf8(text, textUtf8, sizeof(textUtf8));
+    UrlEncode(pcUtf8, pcEnc, sizeof(pcEnc));
+    UrlEncode(textUtf8, textEnc, sizeof(textEnc));
+    {
+        wchar_t pcEncW[384], textEncW[8192];
+        Utf8ToWide(pcEnc, pcEncW, 384);
+        Utf8ToWide(textEnc, textEncW, 8192);
+        _snwprintf(objPath, 9216, L"/kirim?pc=%s&kind=%s&text=%s",
+                   pcEncW, kindS, textEncW);
+    }
+    body = HttpGetLocal(g_httpHost, objPath, 0, &n, &startOff);
+    if (!body) return 0;
+    {
+        int ok = (n >= 2 && body[0] == 'O' && body[1] == 'K');
+        free(body);
+        return ok;
+    }
 }
 
 /* --- satu kali poll getUpdates. 1 = sukses, 0 = gagal. ------------------ */
@@ -4265,8 +4649,10 @@ static DWORD WINAPI PollThread(LPVOID lp) {
                 g_isServer ? "SERVER" : "CLIENT",
                 pcUtf8, exeUtf8, g_offset,
                 g_lastPc[0] ? "(ada)" : "(kosong)", g_lastPcSrc,
-                g_wConfigured ? "OK" : "KOSONG/INVALID");
+                !g_isServer ? "VIA-SERVER" : g_wConfigured ? "OK" : "KOSONG/INVALID");
     }
+    /* v43: bersihkan ring yatim sesi lalu sebelum poll jalan */
+    if (g_isServer && g_wConfigured && g_chatOn) RingCleanupLeftover(); /* v44: ring milik server */
     /* v14.4: webhook yang nyangkut di bot membuat getUpdates selalu
      * ditolak 409. Program ini desainnya polling, tidak pernah
      * memasang webhook, jadi hapus webhook SEKALI tiap server
@@ -4315,41 +4701,44 @@ static DWORD WINAPI PollThread(LPVOID lp) {
         }
         ReadConfig();
 
-        /* kirim pesan keluar yang mengantre (sama di kedua mode) */
-        if (g_wConfigured) {
+        /* kirim pesan keluar yang mengantre. v44: client lewat
+         * server (/kirim, tanpa token); server langsung Telegram. */
+        if (!g_isServer) {
             wchar_t item[MAX_TEXT + 1];
             int kind = SENDQ_NORMAL;
             while (DequeueSend(item, &kind)) {
+                if (!ClientSendViaServer(item, kind)) {
+                    LogDiag("KIRIM GAGAL: server tidak terima /kirim");
+                    if (g_hMain)
+                        PostMessageW(g_hMain, WM_APP_SENDFAIL, 0, 0);
+                }
+                if (WaitForSingleObject(g_hStopEvent, 0) == WAIT_OBJECT_0)
+                    return 0;
+            }
+        } else if (g_wConfigured) {
+            wchar_t item[MAX_TEXT + 1];
+            wchar_t itemPc[64];
+            int kind = SENDQ_NORMAL;
+            while (DequeueSendPc(item, &kind, itemPc)) {
                 if (kind == SENDQ_CALLEND) {
                     /* v14.12: panggilan berhenti — hapus SEMUA ring
                      * panggilan ini sekaligus supaya chat bersih.
                      * Pesan penutup (kalau ada) mengantre sesudah ini
                      * sebagai pesan normal. */
-                    int i, delOkCount = 0;
-                    for (i = 0; i < g_ringMsgCount; i++) {
-                        if (DeleteTelegramMessage(g_ringMsgIds[i]))
-                            delOkCount++;
-                        else
-                            LogDiag("PANGGILAN ring id=%lld gagal dihapus",
-                                    g_ringMsgIds[i]);
-                    }
-                    LogDiag("PANGGILAN akhir: hapus %d ring (%d ok, %d gagal)",
-                            g_ringMsgCount, delOkCount,
-                            g_ringMsgCount - delOkCount);
-                    g_ringMsgCount = 0;
+                    /* v43: retry 3x, gagal disimpan ke file */
+                    RingDeleteAllPc("callend", itemPc); /* v44: hanya ring PC itu */
                 } else {
                     wchar_t full[MAX_TEXT + 64];
                     long long newId = 0;
                     int sent;
-                    wsprintfW(full, L"[%s] %s", g_wPcName, item);
+                    wsprintfW(full, L"[%s] %s", itemPc[0] ? itemPc : g_wPcName, item);
                     sent = (kind == SENDQ_RING)
                         ? SendTelegramEx(full, &newId)
                         : SendTelegram(full);
                     if (sent) {
-                        /* v3/v6: kirim sukses -> PC ini jadi PC terakhir */
-                        RecordLastPc(g_wPcName, LASTPC_SELF);
-                        /* v6 CLIENT: beri tahu server lewat last-pc.txt bersama */
-                        if (!g_isServer) SaveSharedLastPc();
+                        /* v3/v6: kirim sukses -> PC pengirim jadi PC terakhir
+                         * (v44: itemPc dari client /kirim, bukan nama server) */
+                        RecordLastPc(itemPc[0] ? itemPc : g_wPcName, LASTPC_SELF);
                         if (kind == SENDQ_RING) {
                             /* v14.12: ring dibiarkan numpuk selama
                              * panggilan (menghapus ring sebelumnya
@@ -4358,8 +4747,14 @@ static DWORD WINAPI PollThread(LPVOID lp) {
                              * dihapus sekaligus saat CALLEND. */
                             LogDiag("PANGGILAN ring terkirim id=%lld", newId);
                             if (newId > 0 &&
-                                g_ringMsgCount < CALL_MAX_SEND_CAP)
-                                g_ringMsgIds[g_ringMsgCount++] = newId;
+                                g_ringMsgCount < CALL_MAX_SEND_CAP) {
+                                g_ringMsgIds[g_ringMsgCount] = newId;
+                                wcscpy(g_ringPc[g_ringMsgCount],
+                                       itemPc[0] ? itemPc : g_wPcName);
+                                g_ringTime[g_ringMsgCount] = NowUnix();
+                                g_ringMsgCount++;
+                                RingIdsSave(); /* v43: id awet di file */
+                            }
                         }
                     } else {
                         LogDiag("KIRIM GAGAL: sendMessage tidak ok");
@@ -4374,7 +4769,8 @@ static DWORD WINAPI PollThread(LPVOID lp) {
             /* token belum diisi: buang antrean supaya tidak menumpuk */
             wchar_t item[MAX_TEXT + 1];
             while (DequeueSend(item, NULL)) { }
-            g_ringMsgCount = 0; /* v14.12: id ring lama tidak relevan */
+            /* v43: id ring TIDAK dibuang; tetap di ring-ids.txt,
+             * dihapus saat token kembali / start berikutnya. */
         }
 
         if (g_isServer) {
@@ -4960,7 +5356,9 @@ static LRESULT CALLBACK MainProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_APP_SENDFAIL:
-        AddSystemNote(L"Pesan gagal terkirim. Cek internet / token Telegram.");
+        AddSystemNote(g_isServer
+            ? L"Pesan gagal terkirim. Cek internet / token Telegram."
+            : L"Pesan gagal terkirim. Cek server GameMenu+ jalan.");
         InvalidateRect(hwnd, NULL, TRUE);
         return 0;
     case WM_APP_SHOWCHAT:

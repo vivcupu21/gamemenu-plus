@@ -60,7 +60,7 @@
 //     perintah selesai), log koneksi ke GameMenu.log. Status bar nunjukin
 //     "Server aktif: port 18899" kalau listener jalan.
 //   GameMenuClient.exe — UI sama, tapi sumber data UTAMA = server lewat
-//     TCP (server= di tampilan.txt, default 192.168.1.1; port= default
+//     TCP (server= di tampilan.txt, default 192.168.1.2; port= default
 //     18899). Saat start, minta LIST ke server; kalau server tidak
 //     terjangkau, FALLBACK ke daftar terakhir (games_cache.txt, v33), lalu ke
 //     database lokal seperti v29 (menu tetap jalan).
@@ -117,7 +117,7 @@
 //     di koneksi refresh berkala yang sama dengan QUEUE_LIST/PENGUMUMAN/
 //     KECUALI1_LIST; server mati = pakai data panel terakhir.)
 //   Perintah tidak dikenal -> ERR.
-// KONFIG tampilan.txt (baru): server= (default 192.168.1.1, khusus
+// KONFIG tampilan.txt (baru): server= (default 192.168.1.2, khusus
 // client), port= (default 18899; server pakai buat listen, client buat
 // konek; kosong / bukan angka / di luar 1-65535 -> default),
 // tutup_sesudah_main= (default 1 kalau key tidak ada; GLOBAL buat semua
@@ -217,7 +217,11 @@
 #include <vector>
 #include <algorithm>
 #include <cctype>
+#include <cstdarg> // v39 addf save_tampilan
 #include <map>
+#include <mutex> // v53 cache baca config terkunci
+#include <io.h> // v54 _open_osfhandle fallback tmpfile %TEMP%
+#include <fcntl.h> // v54 _O_BINARY
 #include "sqlite/sqlite3.h"
 
 using namespace Gdiplus;
@@ -804,16 +808,26 @@ static sqlite3* g_db = nullptr;
 #define GM_IS_CLIENT 0
 #define GM_IS_SERVER 1
 #endif
-static std::string g_serverHost = "192.168.1.1"; // server= di tampilan.txt (client)
+static std::string g_serverHost = "192.168.1.2"; // server= di tampilan.txt (client)
 static std::string g_judul = "GameMenu+"; // GameMenu+ (rename 13 Des 2026); judul= di tampilan.txt tetap bisa mengganti tanpa rebuild
-// v33.47: judul tampil = g_judul + versi (dipakai CreateWindow + FindWindow guard single-instance).
-#if GM_IS_CLIENT
-static std::string g_displayTitle = "GameMenu+ [v33.57]";
-static void update_display_title() { g_displayTitle = g_judul + " [v33.57]"; }
-#else
-static std::string g_displayTitle = "GameMenu+ [v33.57]";
-static void update_display_title() { g_displayTitle = g_judul + " [v33.57]"; }
-#endif
+// v38: judul tampil = g_judul + versi EXE sebenarnya. Dulu suffix
+// hardcoded [v33.57] di semua versi Plus (v13-v37), jadi Ade tidak
+// bisa membedakan exe lama/baru dari judul jendela (dikira config).
+// Suffix versi lama yang nyangkut di judul= config dibuang.
+#define GM_VERSION "v54"
+static std::string g_displayTitle = "GameMenu+ [" GM_VERSION "]";
+static void update_display_title() {
+    std::string j = g_judul;
+    while (!j.empty() && (j.back()==' '||j.back()=='\t')) j.pop_back();
+    if (!j.empty() && j.back()==']') {
+        size_t a = j.rfind(" [v");
+        if (a != std::string::npos) j = j.substr(0, a);
+        while (!j.empty() && (j.back()==' '||j.back()=='\t')) j.pop_back();
+    }
+    if (j.empty()) j = "GameMenu+";
+    g_judul = j;
+    g_displayTitle = j + " [" GM_VERSION "]";
+}
 static int g_serverPort = 18899;                  // port= di tampilan.txt (keduanya)
 static bool g_remote = false;  // client: true = daftar dari server, false = DB lokal
 static bool g_cacheMode = false; // v33 client: true = daftar yang tampil = cache terakhir dari server
@@ -1023,6 +1037,11 @@ static bool utang_outbox_empty(); // v33.47: antrean utang offline masih ada isi
 static int utang_outbox_flush(); // v33.47: kirim antrean utang offline ke server
 #endif
 static std::string data_path_write(const char* name); // v33.45: jalur tulis config/data (Data\)
+static FILE* cfg_fopen_baca(const std::string& path); // v52: baca file terkunci deny-read
+static FILE* cfg_fopen_tulis(const std::string& path,const char* mode); // v54 B4: tulis file terkunci per file
+static bool cfg_fclose_tulis(const std::string& path,FILE* f); // v54 B4: tutup + kunci lagi per file
+static Bitmap* bitmap_from_memory(const void* data, size_t len); // v52 fwd buat QRIS terkunci
+static Bitmap* qris_bitmap_baca(const char* path); // v52
 
 // ---- proteksi browser (dulu ProteksiWarnet, sekarang di dalam GameMenu) ----
 #define PROT_SCAN_MS 1000
@@ -1275,6 +1294,82 @@ static std::string db_want_path() {
     return db_dir_effective() + "\\games.db";
 #endif
 }
+
+// v48: pulihkan database lama kalau yang kebuka cuma seed
+// Roblox 9 game (db_path= ketimpa kosong dari salinan
+// tampilan.txt basi sesudah Kunci/Simpan v44-v47, DB baru
+// ke-seed di sebelah exe, 27 game lama seolah ilang).
+// Kandidat: db_path= di backup-config, folder exe/Data/
+// Database, lokasi lama warnet Ade. Pilih games.db dengan
+// game terbanyak (>9), simpan db_path= balik. Ade tidak
+// perlu edit manual. DB sah >9 game tidak disentuh.
+static bool save_tampilan(); // v48 fwd (definisi di bawah)
+static void log_launch(const char* game, const char* url, INT_PTR rc); // v48 fwd
+static std::string tampilan_dbpath_di_file(const std::string& path){
+    FILE* f=cfg_fopen_baca(path); if(!f) return "";
+    char line[512]; std::string out;
+    while(fgets(line,sizeof(line),f)){ trim(line);
+        if(strncmp(line,"db_path=",8)==0){ out=line+8;
+            while(!out.empty()&&(out.back()==' '||out.back()=='\t'||out.back()=='\\')) out.pop_back(); } }
+    fclose(f); return out;
+}
+static int db_count_di_file(const std::string& path){
+    sqlite3* d=nullptr;
+    if(sqlite3_open_v2(path.c_str(),&d,SQLITE_OPEN_READONLY,nullptr)!=SQLITE_OK){
+        if(d) sqlite3_close(d); return -1; }
+    sqlite3_stmt* st=nullptr; int n=-1;
+    if(sqlite3_prepare_v2(d,"SELECT COUNT(*) FROM games",-1,&st,nullptr)==SQLITE_OK){
+        if(sqlite3_step(st)==SQLITE_ROW) n=sqlite3_column_int(st,0);
+        sqlite3_finalize(st); }
+    sqlite3_close(d); return n;
+}
+static bool db_seed_roblox_saja(){
+    sqlite3_stmt* st=nullptr; int total=0, roblox=0;
+    if(sqlite3_prepare_v2(g_db,"SELECT target FROM games",-1,&st,nullptr)!=SQLITE_OK) return false;
+    while(sqlite3_step(st)==SQLITE_ROW){ total++;
+        const unsigned char* t=sqlite3_column_text(st,0);
+        if(t&&strncmp((const char*)t,"roblox:",7)==0) roblox++; }
+    sqlite3_finalize(st);
+    return total>0&&total<=9&&roblox==total;
+}
+static std::string db_cari_lama(const std::string& want){
+    std::vector<std::string> dirs;
+    auto add=[&](const std::string& d){ if(d.empty()) return;
+        for(auto&x:dirs) if(_stricmp(x.c_str(),d.c_str())==0) return; dirs.push_back(d); };
+    // db_path= dari backup-config (semua tanggal, terbaru menang urutan nama)
+    { std::string bak=data_dir()+"\\backup-config";
+      WIN32_FIND_DATAA fd; HANDLE h=FindFirstFileA((bak+"\\*").c_str(),&fd);
+      std::vector<std::string> subs;
+      if(h!=INVALID_HANDLE_VALUE){ do{
+          if(fd.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY &&
+             strcmp(fd.cFileName,".")&&strcmp(fd.cFileName,".."))
+              subs.push_back(bak+"\\"+fd.cFileName);
+        }while(FindNextFileA(h,&fd)); FindClose(h); }
+      std::sort(subs.begin(),subs.end());
+      for(auto&sub:subs) add(tampilan_dbpath_di_file(sub+"\\tampilan.txt")); }
+    add(tampilan_dbpath_di_file(data_dir()+"\\tampilan.txt"));
+    add(tampilan_dbpath_di_file(std::string(g_exeDir)+"\\tampilan.txt"));
+    add(std::string(g_exeDir)+"\\Database");
+    add(data_dir());
+    add(std::string(g_exeDir));
+    add("D:\\Game Menu Server\\Database");
+    add("D:\\Game Menu Server\\Data");
+    add("D:\\Game Menu Server");
+    add("F:\\GameMenu-v29-lengkap\\Database");
+    add("F:\\GameMenuPlus\\Database");
+    add("F:\\GameMenuPlus");
+    std::string best; int bestN=9;
+    for(auto&d:dirs){ std::string f=d+"\\games.db";
+        if(_stricmp(f.c_str(),want.c_str())==0) continue;
+        if(!file_exists(f.c_str())) continue;
+        int n=db_count_di_file(f);
+        if(n>bestN){ bestN=n; best=d; } }
+    if(!best.empty()){ char lb[512];
+        snprintf(lb,sizeof(lb),"database lama dipulihkan: %s (%d game), sebelumnya %s",
+                 best.c_str(),bestN,want.c_str());
+        log_launch("DB-PULIH",lb,0); }
+    return best;
+}
 static void db_close() {
     DbLock _lock; // v30: serialisasi akses SQLite
     if (g_db) { sqlite3_close(g_db); g_db = nullptr; }
@@ -1341,6 +1436,16 @@ static void db_open() {
         if (sqlite3_step(st) == SQLITE_ROW) seeded = atoi((const char*)sqlite3_column_text(st, 0));
         sqlite3_finalize(st);
     }
+#if GM_IS_SERVER
+    // v48: DB kosong / cuma seed Roblox 9 = db_path= hilang,
+    // cari database lama terbanyak lalu buka itu (sekali saja).
+    { static bool pulih=false;
+      if(!pulih && (count==0 || db_seed_roblox_saja())){
+          std::string lama=db_cari_lama(want);
+          if(!lama.empty()){ pulih=true;
+              sqlite3_close(g_db); g_db=nullptr; g_dbOpenPath[0]=0;
+              g_dbPathCfg=lama; save_tampilan(); db_open(); return; } } }
+#endif
     if (count == 0 && !seeded) {
         db_import_txt(); // database baru: migrasi games.txt / seed Roblox
         db_exec("INSERT OR REPLACE INTO meta(key,value) VALUES('seeded','1')");
@@ -1367,17 +1472,21 @@ static void free_bitmaps() {
 // hanya berlaku di server.
 static std::string covers_dir() {
 #if GM_IS_SERVER
-    std::string p = data_path_read("covers-path.txt");
-    FILE* f = fopen(p.c_str(), "rb");
-    if (f) {
+    // v48: salinan Data\ kosong tidak menutupi salinan exe.
+    const std::string cps[2] = { data_dir() + "\\covers-path.txt",
+                                 std::string(g_exeDir) + "\\covers-path.txt" };
+    for (auto& p : cps) {
+        FILE* f = cfg_fopen_baca(p);
+        if (!f) continue;
         char buf[MAX_PATH] = "";
+        std::string v;
         if (fgets(buf, sizeof(buf), f)) {
-            std::string v = buf;
+            v = buf;
             while (!v.empty() && (v.back() == '\n' || v.back() == '\r' ||
                                   v.back() == ' ' || v.back() == '\t')) v.pop_back();
-            if (!v.empty()) { fclose(f); return v; }
         }
         fclose(f);
+        if (!v.empty()) return v;
     }
 #endif
     return std::string(g_dbDir[0] ? g_dbDir : g_exeDir) + "\\covers";
@@ -1389,11 +1498,148 @@ static std::string cover_basename(const std::string& rel) {
 static std::string cover_abs(const std::string& rel) {
     return covers_dir() + "\\" + cover_basename(rel);
 }
+// v49: poster hilang sebagian padahal file ada di folder covers lain
+// (F:\GameMenuPlus\covers, F:\GameMenuClient\covers_cache,
+// D:\Game Menu Server\covers + Database\covers) atau namanya beda
+// dikit (spasi/tanda hubung/ekstensi/akhiran, mis. PointBlank BTG
+// vs PointBlank.png). Cari di semua folder dikenal + variasi nama.
+static std::string cover_stem(const std::string& base) {
+    size_t dot = base.find_last_of('.');
+    return dot == std::string::npos ? base : base.substr(0, dot);
+}
+static std::string cover_norm(const std::string& s) {
+    std::string r;
+    for (char c : s) if (isalnum((unsigned char)c)) r += (char)tolower((unsigned char)c);
+    return r;
+}
+static bool cover_img_ext(const std::string& name) {
+    std::string e = ext_lower(name);
+    return e == ".png" || e == ".jpg" || e == ".jpeg" || e == ".bmp" || e == ".webp";
+}
+static std::vector<std::string> cover_dirs() {
+    std::vector<std::string> dirs;
+    auto add = [&](const std::string& d) {
+        if (d.empty()) return;
+        std::string low = d;
+        std::transform(low.begin(), low.end(), low.begin(), ::tolower);
+        for (auto& x : dirs) {
+            std::string xl = x;
+            std::transform(xl.begin(), xl.end(), xl.begin(), ::tolower);
+            if (xl == low) return;
+        }
+        dirs.push_back(d);
+    };
+    add(covers_dir());
+    if (g_dbDir[0]) {
+        add(std::string(g_dbDir) + "\\covers");
+        std::string par = g_dbDir;
+        size_t sl = par.find_last_of("\\/");
+        if (sl != std::string::npos) add(par.substr(0, sl) + "\\covers");
+    }
+    add(std::string(g_exeDir) + "\\covers");
+    add(std::string(g_exeDir) + "\\covers_cache");
+    add(data_dir() + "\\covers");
+#if GM_IS_SERVER
+    add("F:\\GameMenuPlus\\covers");
+#endif
+    add("F:\\GameMenuClient\\covers_cache");
+    add("F:\\GameMenuClient\\covers");
+#if GM_IS_SERVER
+    // v50: client lewati folder server (poster client dari
+    // covers_cache lokal / kiriman server, bukan folder server).
+    add("D:\\Game Menu Server\\covers");
+    add("D:\\Game Menu Server\\Database\\covers");
+    add("D:\\Game Menu Server\\Data\\covers");
+    add("F:\\GameMenu-v29-lengkap\\Database\\covers");
+    add("F:\\GameMenu-v29-lengkap\\covers");
+#endif
+    return dirs;
+}
+typedef std::map<std::string, std::string> CoverMap;
+static CoverMap cover_scan() {
+    CoverMap m;
+    for (auto& dir : cover_dirs()) {
+        WIN32_FIND_DATAA fd;
+        HANDLE h = FindFirstFileA((dir + "\\*.*").c_str(), &fd);
+        if (h == INVALID_HANDLE_VALUE) continue;
+        do {
+            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+            std::string name = fd.cFileName;
+            if (!cover_img_ext(name)) continue;
+            std::string key = cover_norm(cover_stem(name));
+            if (!key.empty() && !m.count(key)) m[key] = dir + "\\" + name;
+        } while (FindNextFileA(h, &fd));
+        FindClose(h);
+    }
+    return m;
+}
+static std::string cover_find(const std::string& rel, const std::string& gameName,
+                              const CoverMap* scan) {
+    std::string base = cover_basename(rel);
+    std::vector<std::string> cands;
+    if (!base.empty()) cands.push_back(base);
+    const char* exts[] = {".png", ".jpg", ".jpeg", ".bmp", ".webp"};
+    std::vector<std::string> stems;
+    if (!base.empty()) stems.push_back(cover_stem(base));
+    if (!gameName.empty()) {
+        stems.push_back(sanitize_filename(gameName));
+        stems.push_back(gameName);
+    }
+    for (auto& st : stems) for (auto e : exts) cands.push_back(st + e);
+    // v50: nama persis (kandidat pertama) menang di SEMUA folder
+    // dulu, baru variasi nama -- dulu urutan folder menang,
+    // variasi di folder awal bisa ngalahin nama persis di
+    // folder berikutnya.
+    {
+        std::vector<std::string> uniq;
+        for (auto& c : cands) {
+            bool ada = false;
+            for (auto& u : uniq) if (_stricmp(u.c_str(), c.c_str()) == 0) ada = true;
+            if (!ada) uniq.push_back(c);
+        }
+        for (auto& c : uniq)
+            for (auto& dir : cover_dirs()) {
+                std::string p = dir + "\\" + c;
+                if (GetFileAttributesA(p.c_str()) != INVALID_FILE_ATTRIBUTES) return p;
+            }
+    }
+    // cocok longgar: nama dinormalkan (huruf+angka saja), lalu awalan
+    // TERDEKAT (v50, dulu terpanjang bisa salah pasang: target
+    // pointblank bisa kena pointblankzapeto). Cocok persis selalu
+    // menang duluan; awalan dipilih selisih panjang terkecil
+    // (PointBlank BTG -> pointblank, Mobile Legend ->
+    // mobilelegends).
+    CoverMap local;
+    const CoverMap& m = scan ? *scan : (local = cover_scan(), local);
+    std::vector<std::string> targets;
+    if (!base.empty()) targets.push_back(cover_norm(cover_stem(base)));
+    if (!gameName.empty()) targets.push_back(cover_norm(gameName));
+    for (auto& t : targets) {
+        auto it = m.find(t);
+        if (it != m.end()) return it->second;
+    }
+    std::string best; size_t bestDiff = (size_t)-1, bestLen = 0;
+    for (auto& t : targets) {
+        if (t.size() < 6) continue;
+        for (auto& kv : m) {
+            const std::string& k = kv.first;
+            if (k.size() < 6) continue;
+            bool pref = t.rfind(k, 0) == 0 || k.rfind(t, 0) == 0;
+            if (!pref) continue;
+            size_t diff = k.size() > t.size() ? k.size() - t.size()
+                                              : t.size() - k.size();
+            if (diff < bestDiff || (diff == bestDiff && k.size() > bestLen)) {
+                best = kv.second; bestDiff = diff; bestLen = k.size();
+            }
+        }
+    }
+    return best;
+}
 static void load_covers() {
-    std::string dir = covers_dir();
+    CoverMap scan = cover_scan();
     for (auto& g : g_games) {
-        if (g.cover.empty()) continue;
-        std::string p = dir + "\\" + cover_basename(g.cover);
+        std::string p = cover_find(g.cover, g.name, &scan);
+        if (p.empty()) continue;
         Bitmap* b = Bitmap::FromFile(W(p).c_str());
         if (b && b->GetLastStatus() == Ok) g.bmp = b;
         else delete b;
@@ -1502,11 +1748,376 @@ static bool extract_exe_icon(const std::string& exePath, const std::string& outP
 
 static int grid_cols(int cw);
 static void update_scroll();
+// v39: nama file yang gagal ditulis pas Simpan (dulu dideklarasikan
+// di cfg_write_any; dipindah ke sini biar save_tampilan ikut ngisi).
+static std::string g_saveFail;
+static void log_launch(const char* game, const char* url, INT_PTR rc); // v39 fwd
+
+// v40: MAKSIMAL disk-truth. Bukti Ade 14 Des 03:20-03:21:
+// di SERVER kebuka langsung maximize, CLIENT tidak; checkbox
+// "sudah kecentang dari tadi" tapi log client START
+// maksimal=0 tanpa baris SIMPAN. Akar berlapis:
+// (1) maksimal= itu config PER-PC (tampilan.txt folder exe
+//     masing-masing): centang+Simpan di server menulis
+//     tampilan.txt SERVER saja, client tetap maksimal=0.
+//     Setting global lain (CLOSEAFTER/MINIMIZE/CANCLOSE)
+//     dikirim server->client via token HELLO, maksimal
+//     TIDAK -- itu lubangnya. v40 server kirim MAKSIMAL=
+//     di HELLO; client yang terima MAKSIMAL=1 ikut
+//     maximize + menulis maksimal=1 ke disk client sendiri
+//     (jadi startup berikutnya langsung maximize walau
+//     server mati). (v40 MAKSIMAL=0 tidak memaksa client 0,
+//     centang lokal per-PC dihormati -- DIGANTIKAN v42:
+//     Pengaturan client dihapus v41, jadi MAKSIMAL= sekarang
+//     DUA ARAH, lepas centang di server membalikkan client
+//     yang sudah maximize ke ukuran normal + maksimal=0
+//     ditulis dua salinan disk client.)
+// (2) Checkbox tampil dari memori g_maksimal (default 1),
+//     bukan dari disk: Terapkan mengubah memori tanpa
+//     menulis file, jadi buka Pengaturan lagi checkbox
+//     kecentang padahal maksimal= di disk 0, restart
+//     balik normal. v40: Terapkan ikut menulis maksimal=
+//     ke DUA salinan (maksimal_tulis_disk), Batal menulis
+//     balik snapshot, buka Pengaturan + startup menyamakan
+//     memori dari disk (maksimal_sinkron_disk).
+// (3) Dua salinan bisa beda (Data\ maksimal=0 basi menang
+//     karena load_tampilan cuma baca Data\ dulu). v40 baca
+//     OR dua salinan: salah satu 1 = maximize, lalu dua
+//     salinan disamakan tertulis+terverifikasi. Lepas
+//     centang+Simpan/Terapkan menulis 0 ke dua-duanya,
+//     jadi OR tidak menghidupkan lagi yang dimatikan
+//     lewat Pengaturan.
+static bool cfg_is_locked(); static void cfg_lock_apply(bool lock,bool buatBackup); // v40 fwd (definisi di bawah)
+static void cfg_hide_cache_files(bool hide); // v44 fwd
+static bool tampilan_maksimal_di_file(const std::string& path, int* out) {
+    FILE* f = cfg_fopen_baca(path);
+    if (!f) return false;
+    char line[512]; bool ada = false; int v = 0;
+    while (fgets(line, sizeof(line), f)) {
+        char* q = line;
+        while (*q == ' ' || *q == '\t') q++;
+        if (strncmp(q, "maksimal=", 9) == 0) { v = atoi(q + 9) ? 1 : 0; ada = true; }
+    }
+    fclose(f);
+    if (ada && out) *out = v;
+    return ada;
+}
+// Baca OR maksimal= dari dua salinan. Return true kalau ada
+// baris maksimal= di salah satu; *lengkap = dua salinan ada
+// dan nilainya sama (tidak perlu disamakan).
+static bool maksimal_baca_disk(int* out, bool* lengkap) {
+    const std::string paths[2] = { data_dir() + "\\tampilan.txt",
+                                   std::string(g_exeDir) + "\\tampilan.txt" };
+    int v[2] = {0, 0}; bool ada[2] = {false, false};
+    for (int i = 0; i < 2; i++) ada[i] = tampilan_maksimal_di_file(paths[i], &v[i]);
+    if (lengkap) *lengkap = ada[0] && ada[1] && v[0] == v[1];
+    if (!ada[0] && !ada[1]) return false;
+    if (out) *out = (ada[0] && v[0]) || (ada[1] && v[1]) ? 1 : 0;
+    return true;
+}
+// Tulis HANYA baris maksimal=mk ke dua salinan tampilan.txt
+// (isi lain dipertahankan apa adanya; salinan yang belum ada
+// meniru isi salinan satunya biar tidak menutupi config lama
+// dengan file nyaris kosong). Verifikasi baca ulang dua
+// salinan wajib == mk. Gagal = log SIMPAN .. GAGAL +
+// g_saveFail. File terkunci (Kunci File) yang menolak tulis
+// dibuka sementara lalu dikunci lagi, pola Simpan v23.
+static bool maksimal_tulis_disk(int mk, const char* why) {
+    mk = mk ? 1 : 0;
+    // v54 B1: tangkap wl SEBELUM unlock. Dulu relock dicek
+    // cfg_is_locked() sesudah unlock menghapus marker
+    // config-lock.txt, jadi tidak pernah relock: kunci bolong
+    // permanen + telegram plaintext sesudah maksimal beda/hilang,
+    // buka/simpan/batal Pengaturan, atau HELLO client beda.
+    bool wl = cfg_is_locked(); bool dibuka = false;
+    const std::string paths[2] = { data_path_write("tampilan.txt"),
+                                   std::string(g_exeDir) + "\\tampilan.txt" };
+    std::string isi[2]; bool adaFile[2] = {false, false};
+    for (int i = 0; i < 2; i++) {
+        FILE* f = cfg_fopen_baca(paths[i]);
+        if (f) { adaFile[i] = true; char b[4096]; size_t n;
+            while ((n = fread(b, 1, sizeof(b), f)) > 0) isi[i].append(b, n);
+            fclose(f); }
+    }
+    bool okSemua = true;
+    for (int attempt = 0; attempt < 2; attempt++) {
+        okSemua = true;
+        for (int i = 0; i < 2; i++) {
+            std::string base = adaFile[i] ? isi[i]
+                : (adaFile[1 - i] ? isi[1 - i] : std::string("# Tampilan GameMenu\n"));
+            // ganti baris maksimal= pertama, buang duplikatnya
+            std::string out; bool sudah = false; size_t a = 0;
+            while (a <= base.size()) {
+                size_t e = base.find('\n', a);
+                std::string ln = base.substr(a, e == std::string::npos ? std::string::npos : e - a);
+                std::string tr = ln; trim_str(tr);
+                if (tr.rfind("maksimal=", 0) == 0) {
+                    if (!sudah) { out += "maksimal=" + std::to_string(mk) + "\n"; sudah = true; }
+                } else if (!(a == base.size() && ln.empty())) {
+                    out += ln + "\n";
+                }
+                if (e == std::string::npos) break;
+                a = e + 1;
+            }
+            if (!sudah) out += "maksimal=" + std::to_string(mk) + "\n";
+            bool ok = false;
+            DWORD attr = GetFileAttributesA(paths[i].c_str());
+            if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_READONLY))
+                SetFileAttributesA(paths[i].c_str(), attr & ~FILE_ATTRIBUTE_READONLY);
+            FILE* f = fopen(paths[i].c_str(), "wb");
+            if (f) {
+                ok = fwrite(out.data(), 1, out.size(), f) == out.size();
+                if (fflush(f) != 0) ok = false;
+                if (fclose(f) != 0) ok = false;
+            }
+            int maksDisk = -1;
+            if (ok) ok = tampilan_maksimal_di_file(paths[i], &maksDisk) && maksDisk == mk;
+            if (!ok) okSemua = false;
+        }
+        if (okSemua) break;
+        if (attempt == 0 && wl) { cfg_lock_apply(false,false); dibuka = true; continue; }
+        break;
+    }
+    if (dibuka) cfg_lock_apply(true, false); // v54 B1 relock dari wl awal, hanya kalau sempat unlock
+    char lb[320];
+    snprintf(lb, sizeof(lb), "maksimal=%d %s %s", mk, why,
+             okSemua ? "dua salinan ok" : "GAGAL");
+    log_launch("SIMPAN", lb, okSemua ? 0 : -1);
+    if (!okSemua && g_saveFail.find("tampilan.txt") == std::string::npos) {
+        if (!g_saveFail.empty()) g_saveFail += ", ";
+        g_saveFail += "tampilan.txt";
+    }
+    return okSemua;
+}
+// Samakan memori g_maksimal dari disk (OR dua salinan) dan
+// samakan dua salinan tertulis kalau beda/belum ada barisnya.
+// Dipanggil startup (sebelum jendela dibuat) + buka
+// Pengaturan (sebelum snapshot/checkbox): checkbox kecentang
+// WAJIB berarti maksimal=1 di disk dua salinan.
+static void maksimal_sinkron_disk(const char* why) {
+    int md = 0; bool lengkap = false;
+    if (maksimal_baca_disk(&md, &lengkap)) {
+        g_maksimal = md;
+        if (!lengkap) maksimal_tulis_disk(g_maksimal, why);
+    } else {
+        maksimal_tulis_disk(g_maksimal, why);
+    }
+}
+// v49 cfg_pulih, diaudit v50 (lihat cfg_pulih_terbaik):
+// sekali saja pakai marker, gabung kunci hilang saja, sumber
+// terbaru, unlock hanya kalau menulis, client lewati folder
+// server. Config sekarang tidak ditimpa utuh/basi.
+static std::string cfg_baca_file(const std::string& p) {
+    FILE* f = cfg_fopen_baca(p);
+    if (!f) return "";
+    std::string s; char b[4096]; size_t n;
+    while ((n = fread(b, 1, sizeof(b), f)) > 0) s.append(b, n);
+    fclose(f); return s;
+}
+static bool cfg_tulis_file(const std::string& p, const std::string& s) {
+    DWORD a = GetFileAttributesA(p.c_str());
+    if (a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_READONLY))
+        SetFileAttributesA(p.c_str(), a & ~FILE_ATTRIBUTE_READONLY);
+    FILE* f = fopen(p.c_str(), "wb");
+    if (!f) return false;
+    bool ok = fwrite(s.data(), 1, s.size(), f) == s.size();
+    if (fclose(f) != 0) ok = false;
+    return ok;
+}
+static std::vector<std::string> cfg_sumber(const char* name) {
+    std::vector<std::string> v;
+    auto add = [&](const std::string& p) {
+        for (auto& x : v) if (_stricmp(x.c_str(), p.c_str()) == 0) return;
+        v.push_back(p);
+    };
+    add(data_dir() + "\\" + name);
+    add(std::string(g_exeDir) + "\\" + name);
+    // backup-config semua tanggal (terbaru dulu urutan nama)
+    std::string bak = data_dir() + "\\backup-config";
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA((bak + "\\*").c_str(), &fd);
+    std::vector<std::string> subs;
+    if (h != INVALID_HANDLE_VALUE) {
+        do { if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
+                 fd.cFileName[0] != '.') subs.push_back(fd.cFileName);
+        } while (FindNextFileA(h, &fd));
+        FindClose(h);
+    }
+    std::sort(subs.begin(), subs.end(), std::greater<std::string>());
+    for (auto& s : subs) add(bak + "\\" + s + "\\" + name);
+#if GM_IS_SERVER
+    // v50: client lewati folder server -- config client tidak
+    // boleh ketarik dari folder server (beda PC/peran).
+    add(std::string("F:\\GameMenuPlus\\Data\\") + name);
+    add(std::string("F:\\GameMenuPlus\\") + name);
+    add(std::string("D:\\Game Menu Server\\Data\\") + name);
+    add(std::string("D:\\Game Menu Server\\") + name);
+#endif
+    return v;
+}
+static std::map<std::string, std::string> cfg_parse_kv(const std::string& s) {
+    std::map<std::string, std::string> m;
+    size_t a = 0;
+    while (a <= s.size()) {
+        size_t e = s.find('\n', a);
+        std::string ln = s.substr(a, e == std::string::npos ? std::string::npos : e - a);
+        trim_str(ln);
+        if (!ln.empty() && ln[0] != '#') {
+            size_t eq = ln.find('=');
+            if (eq != std::string::npos) {
+                std::string k = ln.substr(0, eq), val = ln.substr(eq + 1);
+                trim_str(k); trim_str(val);
+                if (!k.empty()) m[k] = val;
+            }
+        }
+        if (e == std::string::npos) break;
+        a = e + 1;
+    }
+    return m;
+}
+// v50 audit v49: cfg_pulih TIDAK jalan tiap start lagi.
+// - Sekali saja: marker Data\cfg-pulih-v50.txt; sudah ada =
+//   langsung balik, tanpa unlock/relock (dulu tiap boot
+//   unlock+relock+decrypt telegram + bisa menghidupkan nilai
+//   yang sengaja dikosongkan Ade tiap restart).
+// - tampilan.txt yang ADA tidak ditimpa utuh: cuma kunci yang
+//   HILANG (tidak ada barisnya) yang ditambah di akhir, isi
+//   sekarang dipertahankan persis termasuk kunci kosong
+//   sengaja. Tampilan hilang/kosong total baru dipulihkan
+//   utuh dari sumber terbaru.
+// - Sumber dipilih yang TERBARU (mtime), bukan skor/terbesar:
+//   backup basi tidak menang atas salinan baru.
+// - File teks lain: hanya kalau sekarang kosong/hilang, dari
+//   sumber terbaru yang ada isinya.
+// - Unlock HANYA kalau ada yang benar-benar ditulis.
+static unsigned long long cfg_mtime(const std::string& p) {
+    WIN32_FILE_ATTRIBUTE_DATA d;
+    if (!GetFileAttributesExA(p.c_str(), GetFileExInfoStandard, &d)) return 0;
+    return ((unsigned long long)d.ftLastWriteTime.dwHighDateTime << 32) |
+           d.ftLastWriteTime.dwLowDateTime;
+}
+// Sumber yang ada, urut terbaru dulu.
+static std::vector<std::string> cfg_sumber_terbaru(const char* name) {
+    std::vector<std::string> v = cfg_sumber(name);
+    std::vector<std::string> ada;
+    for (auto& p : v)
+        if (GetFileAttributesA(p.c_str()) != INVALID_FILE_ATTRIBUTES) ada.push_back(p);
+    std::stable_sort(ada.begin(), ada.end(),
+        [](const std::string& a, const std::string& b) {
+            return cfg_mtime(a) > cfg_mtime(b);
+        });
+    return ada;
+}
+static void cfg_pulih_terbaik() {
+    ensure_data_dir();
+    std::string marker = data_dir() + "\\cfg-pulih-v50.txt";
+    if (GetFileAttributesA(marker.c_str()) != INVALID_FILE_ATTRIBUTES)
+        return; // sudah pernah: jangan sentuh apa-apa lagi
+    struct Tulis { std::string path, isi, dari; };
+    std::vector<Tulis> tulis;
+    // --- tampilan.txt ---
+    {
+        std::string dataPath = data_dir() + "\\tampilan.txt";
+        std::string exePath = std::string(g_exeDir) + "\\tampilan.txt";
+        std::string isiData = cfg_baca_file(dataPath);
+        std::string isiExe = cfg_baca_file(exePath);
+        std::string trimData = isiData, trimExe = isiExe;
+        trim_str(trimData); trim_str(trimExe);
+        if (trimData.empty() && trimExe.empty()) {
+            // tampilan hilang total: pulihkan utuh dari sumber
+            // terbaru yang ada isinya (bukan Data/exe kosong itu).
+            for (auto& p : cfg_sumber_terbaru("tampilan.txt")) {
+                if (_stricmp(p.c_str(), dataPath.c_str()) == 0 ||
+                    _stricmp(p.c_str(), exePath.c_str()) == 0) continue;
+                std::string isi = cfg_baca_file(p);
+                std::string t = isi; trim_str(t);
+                if (t.empty() || cfg_parse_kv(isi).empty()) continue;
+                tulis.push_back({dataPath, isi, p});
+                tulis.push_back({exePath, isi, p});
+                break;
+            }
+        } else {
+            // nilai kunci dari sumber terbaru dulu (pertama menang)
+            std::map<std::string, std::string> sumberKv;
+            std::map<std::string, std::string> sumberDari;
+            for (auto& p : cfg_sumber_terbaru("tampilan.txt")) {
+                for (auto& kv : cfg_parse_kv(cfg_baca_file(p)))
+                    if (!kv.second.empty() && !sumberKv.count(kv.first)) {
+                        sumberKv[kv.first] = kv.second;
+                        sumberDari[kv.first] = p;
+                    }
+            }
+            // tiap salinan yang ada: tambah HANYA kunci hilang
+            const std::string paths[2] = {dataPath, exePath};
+            const std::string isis[2] = {isiData, isiExe};
+            for (int i = 0; i < 2; i++) {
+                std::string t = isis[i]; trim_str(t);
+                if (t.empty()) continue; // salinan kosong tidak dibuatkan
+                auto kini = cfg_parse_kv(isis[i]);
+                std::string tambah, dari;
+                for (auto& kv : sumberKv)
+                    if (!kini.count(kv.first)) {
+                        tambah += kv.first + "=" + kv.second + "\n";
+                        if (dari.empty()) dari = sumberDari[kv.first];
+                    }
+                if (tambah.empty()) continue;
+                std::string out = isis[i];
+                if (!out.empty() && out.back() != '\n') out += "\n";
+                out += "# kunci dipulihkan v50 (yang lain tidak diubah)\n" + tambah;
+                tulis.push_back({paths[i], out, dari});
+            }
+        }
+    }
+    // --- file teks lain: sekarang kosong/hilang -> sumber terbaru ---
+    static const char* teks[] = {
+        "harga.txt", "pengumuman.txt", "teks-berjalan.txt", "kategori.txt",
+        "covers-path.txt", "skin.txt", "proteksi.txt", "kata-blokir.txt",
+        "daftar-game.txt", "kecuali-1game.txt", "barang.txt", "tagihan.txt",
+        "pc-nama.txt", nullptr
+    };
+    for (int i = 0; teks[i]; i++) {
+        std::string dataPath = data_dir() + "\\" + teks[i];
+        std::string kiniTrim = cfg_baca_file(dataPath); trim_str(kiniTrim);
+        bool kosong = kiniTrim.empty() ||
+            (strcmp(teks[i], "kategori.txt") == 0 &&
+             kiniTrim.find('\n') == std::string::npos &&
+             kiniTrim.rfind("#pilihan-baku", 0) == 0);
+        if (!kosong) continue;
+        for (auto& p : cfg_sumber_terbaru(teks[i])) {
+            if (_stricmp(p.c_str(), dataPath.c_str()) == 0) continue;
+            std::string isi = cfg_baca_file(p);
+            std::string t = isi; trim_str(t);
+            if (t.empty()) continue;
+            tulis.push_back({dataPath, isi, p}); // terbaru yang ada isi
+            break;
+        }
+    }
+    bool semuaOk = true;
+    if (!tulis.empty()) {
+        bool wl = cfg_is_locked();
+        if (wl) cfg_lock_apply(false, false); // unlock hanya menulis
+        for (auto& w : tulis) {
+            bool ok = cfg_tulis_file(w.path, w.isi);
+            if (!ok) semuaOk = false;
+            char lb[512];
+            snprintf(lb, sizeof(lb), "%s dari %s %s",
+                     w.path.c_str(), w.dari.c_str(), ok ? "ok" : "GAGAL");
+            log_launch("CFG-PULIH", lb, ok ? 0 : -1);
+        }
+        if (wl) cfg_lock_apply(true, false);
+    }
+    if (semuaOk) {
+        // marker sekali: boot berikutnya cfg_pulih tidak jalan lagi
+        if (cfg_tulis_file(marker, "selesai=1\n"))
+            SetFileAttributesA(marker.c_str(),
+                FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM);
+    }
+}
 // ---------------- tampilan: zoom + ukuran poster (tampilan.txt) ----------------
 static void load_tampilan() {
     char path[MAX_PATH];
     snprintf(path, sizeof(path), "%s", data_path_read("tampilan.txt").c_str());
-    FILE* f = fopen(path, "r");
+    FILE* f = cfg_fopen_baca(path);
     if (!f) return;
     char line[256];
     while (fgets(line, sizeof(line), f)) {
@@ -1558,10 +2169,13 @@ static void load_tampilan() {
         }
         else if (strncmp(line, "server=", 7) == 0) {
             // v30 server= : alamat IP/host server GameMenu (khusus client).
-            // Kosong / cuma spasi -> default 192.168.1.1.
+            // Kosong / cuma spasi -> default 192.168.1.2.
             g_serverHost = line + 7;
             trim_str(g_serverHost);
-            if (g_serverHost.empty()) g_serverHost = "192.168.1.1";
+            // v52: server Ade 192.168.1.2; default lama .1 salah
+            // dan tidak boleh menimpa .2 di salinan mana pun.
+            if (g_serverHost.empty() || g_serverHost == "192.168.1.1")
+                g_serverHost = "192.168.1.2";
         }
         else if (strncmp(line, "port=", 5) == 0) {
             // v30 port= : port TCP server (khusus client buat konek, server
@@ -1603,66 +2217,135 @@ static void load_tampilan() {
         }
     }
     fclose(f);
+    // v48: db_path= kosong di salinan yang dibaca (Data\ basi)
+    // tidak boleh menutupi db_path= asli di salinan satunya.
+    if (g_dbPathCfg.empty()) {
+        std::string alt = tampilan_dbpath_di_file(data_dir() + "\\tampilan.txt");
+        if (alt.empty()) alt = tampilan_dbpath_di_file(std::string(g_exeDir) + "\\tampilan.txt");
+        if (!alt.empty()) g_dbPathCfg = alt;
+    }
+    // v40: maksimal= OR dua salinan (Data\ + sebelah exe);
+    // salinan basi maksimal=0 tidak menang atas yang 1.
+    { int md = 0; bool lg = false;
+      if (maksimal_baca_disk(&md, &lg)) g_maksimal = md; }
     // panel_buka= cuma dipakai pas pertama buka (biar tombol << tidak direset tiap Muat Ulang)
     if (g_panelFirstLoad) { g_sidebarOpen = g_panelBuka ? true : false; g_panelFirstLoad = false; }
     if (g_zoom < 50) g_zoom = 50; if (g_zoom > 200) g_zoom = 200;
     if (g_baseW < 60) g_baseW = 60; if (g_baseW > 400) g_baseW = 400;
     if (g_baseH < 60) g_baseH = 60; if (g_baseH > 400) g_baseH = 400;
 }
-static void save_tampilan() {
-    char path[MAX_PATH];
-    snprintf(path, sizeof(path), "%s", data_path_write("tampilan.txt").c_str());
-    FILE* f = fopen(path, "w");
-    if (!f) return;
-    fprintf(f, "# Tampilan GameMenu\n");
-    fprintf(f, "# zoom= : perbesaran poster (%%, 50-200)\n");
-    fprintf(f, "zoom=%d\n", g_zoom);
-    fprintf(f, "# lebar= / tinggi= : ukuran dasar poster (pixel, 60-400)\n");
-    fprintf(f, "lebar=%d\ntinggi=%d\n", g_baseW, g_baseH);
-    fprintf(f, "# latar= : warna background (hex RRGGBB); kosong = ikuti warna skin\n");
+// v39: Simpan tampilan WAJIB tertulis + terverifikasi.
+// Laporan Ade 14 Des 03:11: centang Buka maximize sudah
+// kesimpen dari tadi, tapi log START maksimal=0 zoomed=0.
+// Akar: save_tampilan lama fopen("w") gagal = return diam,
+// CopyFile salinan exeDir gagal = diam, g_saveFail tidak
+// pernah diisi jalur ini, jadi dialog Pengaturan tutup
+// seolah tersimpan padahal maksimal= di disk tetap 0
+// (file readonly / sisa Kunci File icacls deny / salinan
+// basi). Sekarang: isi dibangun sekali, ditulis PAKSA ke
+// DUA salinan (Data\ + sebelah exe) sendiri-sendiri,
+// atribut readonly dibersihkan dulu, sesudah tulis DIBACA
+// ULANG dua-duanya dan maksimal= wajib sama dengan
+// checkbox. Gagal salah satu = g_saveFail diisi
+// tampilan.txt, ST_SAVE tampil pesan + dialog tetap
+// terbuka. Hasil dicatat ke GameMenu.log (baris SIMPAN).
+static bool save_tampilan() {
+    // v44: client config terkunci otomatis; simpan program sendiri
+    // buka kunci sebentar lalu kunci lagi (Pengaturan sudah unlock
+    // di luar -> cfg_is_locked false -> tidak dobel).
+    bool wlSave = cfg_is_locked(); if (wlSave) cfg_lock_apply(false,false);
+    std::string isi;
+    auto addf = [&isi](const char* fmt, ...) {
+        char buf[1024];
+        va_list ap; va_start(ap, fmt);
+        vsnprintf(buf, sizeof(buf), fmt, ap);
+        va_end(ap);
+        isi += buf;
+    };
+    addf("# Tampilan GameMenu\n");
+    addf("# zoom= : perbesaran poster (%%, 50-200)\n");
+    addf("zoom=%d\n", g_zoom);
+    addf("# lebar= / tinggi= : ukuran dasar poster (pixel, 60-400)\n");
+    addf("lebar=%d\ntinggi=%d\n", g_baseW, g_baseH);
+    addf("# latar= : warna background (hex RRGGBB); kosong = ikuti warna skin\n");
     if (g_bgCustom)
-        fprintf(f, "latar=%02X%02X%02X\n", GetRValue(g_bgColor), GetGValue(g_bgColor), GetBValue(g_bgColor));
+        addf("latar=%02X%02X%02X\n", GetRValue(g_bgColor), GetGValue(g_bgColor), GetBValue(g_bgColor));
     else
-        fprintf(f, "latar=\n");
-    fprintf(f, "# tutup= : 1 = GameMenu bisa ditutup (tombol X), 0 = dikunci tidak bisa ditutup\n");
-    fprintf(f, "tutup=%d\n", g_canClose);
-    fprintf(f, "# tutup_sesudah_main= : v33.1 GLOBAL, 1 = tutup GameMenu sesudah game dibuka (server: buat semua client; client: lokal kalau tidak konek), 0 = menu tetap terbuka. Server sendiri tidak pernah auto-close.\n");
-    fprintf(f, "tutup_sesudah_main=%d\n", g_closeAfterPlay);
-    fprintf(f, "# minimize_sesudah_main= : v33.13 GLOBAL, 1 = minimize GameMenu ke taskbar sesudah game dibuka (server: buat semua client; client: lokal kalau tidak konek), 0 = menu tetap tampil. Default 1. Server sendiri tidak pernah auto-minimize.\n");
-    fprintf(f, "minimize_sesudah_main=%d\n", g_minimizeAfterPlay);
-    fprintf(f, "# tampil_ticker= : v33.16 (dikembalikan dari v33.14), 1 = tampilkan teks berjalan pengumuman, 0 = sembunyikan strip ticker. Default 1.\n");
-    fprintf(f, "tampil_ticker=%d\n", g_tickerOn);
-    fprintf(f, "# latar_gambar= : nama file gambar background di sebelah exe; kosong = tidak pakai gambar\n");
-    fprintf(f, "latar_gambar=%s\n", g_bgImage ? g_bgImageFile : "");
-    fprintf(f, "# latar_lebar= / latar_tinggi= : ukuran gambar background dalam persen (10-300, 100 = menuhin layar)\n");
-    fprintf(f, "latar_lebar=%d\n", g_bgW);
-    fprintf(f, "latar_tinggi=%d\n", g_bgH);
-    fprintf(f, "# db_path= : folder database (server/client, misal \\\\SERVER\\GameMenu); kosong = di sebelah exe\n");
-    fprintf(f, "db_path=%s\n", g_dbPathCfg.c_str());
-    fprintf(f, "# server= : alamat IP/host server GameMenu (khusus client v30; default 192.168.1.1)\n");
-    fprintf(f, "server=%s\n", g_serverHost.c_str());
-    fprintf(f, "# port= : port TCP server v30 (1-65535; default 18899; server=listen, client=konek)\n");
-    fprintf(f, "port=%d\n", g_serverPort);
-    fprintf(f, "# maksimal= : 1 = buka langsung maximize, 0 = buka ukuran normal (1120x680)\n");
-    fprintf(f, "maksimal=%d\n", g_maksimal);
-    fprintf(f, "# judul= : judul jendela utama (kosong = \"GameMenu+\"; edit + restart buat ganti)\n");
-    fprintf(f, "judul=%s\n", g_judul.c_str());
-    fprintf(f, "# panel_lebar= : lebar panel kiri (pixel, 200-500; 240 = bawaan)\n");
-    fprintf(f, "panel_lebar=%d\n", SIDEBAR_W);
-    fprintf(f, "# panel_qr= : ukuran gambar QR (pixel, 80-220; 0 = 200 tetap, ukuran awal)\n");
-    fprintf(f, "panel_qr=%d\n", g_panelQr);
-    fprintf(f, "# panel_qris= / panel_harga= / panel_pengumuman= : 1 = seksi ditampilkan, 0 = disembunyikan\n");
-    fprintf(f, "panel_qris=%d\n", g_panelQris);
-    fprintf(f, "panel_harga=%d\n", g_panelHarga);
-    fprintf(f, "panel_pengumuman=%d\n", g_panelUmum);
-    fprintf(f, "# panel_buka= : 1 = panel terbuka tiap GameMenu dibuka, 0 = tertutup\n");
-    fprintf(f, "panel_buka=%d\n", g_panelBuka);
-    fprintf(f, "# onegame= : (server) 1 = cuma 1 game yang jalan, 0 = bebas buka banyak game\n");
-    fprintf(f, "onegame=%d\n", g_oneGame);
-    fprintf(f, "# drivelock= : (server) huruf drive yang dikunci (A-Z, tanpa C), kosong = mati\n");
-    if (g_driveLetter) fprintf(f, "drivelock=%c\n", g_driveLetter);
-    else fprintf(f, "drivelock=\n");
-    fclose(f);
+        addf("latar=\n");
+    addf("# tutup= : 1 = GameMenu bisa ditutup (tombol X), 0 = dikunci tidak bisa ditutup\n");
+    addf("tutup=%d\n", g_canClose);
+    addf("# tutup_sesudah_main= : v33.1 GLOBAL, 1 = tutup GameMenu sesudah game dibuka (server: buat semua client; client: lokal kalau tidak konek), 0 = menu tetap terbuka. Server sendiri tidak pernah auto-close.\n");
+    addf("tutup_sesudah_main=%d\n", g_closeAfterPlay);
+    addf("# minimize_sesudah_main= : v33.13 GLOBAL, 1 = minimize GameMenu ke taskbar sesudah game dibuka (server: buat semua client; client: lokal kalau tidak konek), 0 = menu tetap tampil. Default 1. Server sendiri tidak pernah auto-minimize.\n");
+    addf("minimize_sesudah_main=%d\n", g_minimizeAfterPlay);
+    addf("# tampil_ticker= : v33.16 (dikembalikan dari v33.14), 1 = tampilkan teks berjalan pengumuman, 0 = sembunyikan strip ticker. Default 1.\n");
+    addf("tampil_ticker=%d\n", g_tickerOn);
+    addf("# latar_gambar= : nama file gambar background di sebelah exe; kosong = tidak pakai gambar\n");
+    addf("latar_gambar=%s\n", g_bgImage ? g_bgImageFile : "");
+    addf("# latar_lebar= / latar_tinggi= : ukuran gambar background dalam persen (10-300, 100 = menuhin layar)\n");
+    addf("latar_lebar=%d\n", g_bgW);
+    addf("latar_tinggi=%d\n", g_bgH);
+    addf("# db_path= : folder database (server/client, misal \\\\SERVER\\GameMenu); kosong = di sebelah exe\n");
+    addf("db_path=%s\n", g_dbPathCfg.c_str());
+    addf("# server= : alamat IP/host server GameMenu (khusus client v30; default 192.168.1.2)\n");
+    addf("server=%s\n", g_serverHost.c_str());
+    addf("# port= : port TCP server v30 (1-65535; default 18899; server=listen, client=konek)\n");
+    addf("port=%d\n", g_serverPort);
+    addf("# maksimal= : 1 = buka langsung maximize, 0 = buka ukuran normal (1120x680)\n");
+    addf("maksimal=%d\n", g_maksimal);
+    addf("# judul= : judul jendela utama (kosong = \"GameMenu+\"; edit + restart buat ganti)\n");
+    addf("judul=%s\n", g_judul.c_str());
+    addf("# panel_lebar= : lebar panel kiri (pixel, 200-500; 240 = bawaan)\n");
+    addf("panel_lebar=%d\n", SIDEBAR_W);
+    addf("# panel_qr= : ukuran gambar QR (pixel, 80-220; 0 = 200 tetap, ukuran awal)\n");
+    addf("panel_qr=%d\n", g_panelQr);
+    addf("# panel_qris= / panel_harga= / panel_pengumuman= : 1 = seksi ditampilkan, 0 = disembunyikan\n");
+    addf("panel_qris=%d\n", g_panelQris);
+    addf("panel_harga=%d\n", g_panelHarga);
+    addf("panel_pengumuman=%d\n", g_panelUmum);
+    addf("# panel_buka= : 1 = panel terbuka tiap GameMenu dibuka, 0 = tertutup\n");
+    addf("panel_buka=%d\n", g_panelBuka);
+    addf("# onegame= : (server) 1 = cuma 1 game yang jalan, 0 = bebas buka banyak game\n");
+    addf("onegame=%d\n", g_oneGame);
+    addf("# drivelock= : (server) huruf drive yang dikunci (A-Z, tanpa C), kosong = mati\n");
+    if (g_driveLetter) addf("drivelock=%c\n", g_driveLetter);
+    else addf("drivelock=\n");
+    // tulis paksa dua salinan + verifikasi baca ulang
+    const std::string paths[2] = { data_path_write("tampilan.txt"),
+                                   std::string(g_exeDir) + "\\tampilan.txt" };
+    bool okSemua = true;
+    for (int i = 0; i < 2; i++) {
+        bool ok = false;
+        DWORD attr = GetFileAttributesA(paths[i].c_str());
+        if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_READONLY))
+            SetFileAttributesA(paths[i].c_str(), attr & ~FILE_ATTRIBUTE_READONLY);
+        FILE* f = fopen(paths[i].c_str(), "wb");
+        if (f) {
+            ok = fwrite(isi.data(), 1, isi.size(), f) == isi.size();
+            if (fflush(f) != 0) ok = false;
+            if (fclose(f) != 0) ok = false;
+        }
+        int maksDisk = -1;
+        if (ok) ok = tampilan_maksimal_di_file(paths[i], &maksDisk) && maksDisk == g_maksimal;
+        if (!ok) {
+            okSemua = false;
+            char lb[512];
+            snprintf(lb, sizeof(lb), "tampilan maksimal=%d salinan=%s GAGAL path=%s",
+                     g_maksimal, i == 0 ? "Data" : "exeDir", paths[i].c_str());
+            log_launch("SIMPAN", lb, -1);
+        }
+    }
+    if (okSemua) {
+        char lb[256];
+        snprintf(lb, sizeof(lb), "tampilan maksimal=%d dua salinan ok", g_maksimal);
+        log_launch("SIMPAN", lb, 0);
+    }
+    if (!okSemua && g_saveFail.find("tampilan.txt") == std::string::npos) {
+        if (!g_saveFail.empty()) g_saveFail += ", ";
+        g_saveFail += "tampilan.txt";
+    }
+    if (wlSave) cfg_lock_apply(true,false);
+    return okSemua;
 }
 // ---- PANEL KIRI (QRIS / HARGA / PENGUMUMAN; perintah Ade 24 Nov 2026) ----
 // baca isi file teks utuh (harga.txt / pengumuman.txt); "" kalau tidak ada.
@@ -1670,7 +2353,7 @@ static void save_tampilan() {
 static std::string read_text_file(const char* name) {
     char path[MAX_PATH];
     snprintf(path, sizeof(path), "%s", data_path_read(name).c_str());
-    FILE* f = fopen(path, "rb");
+    FILE* f = cfg_fopen_baca(path);
     if (!f) return "";
     std::string s;
     char buf[4096];
@@ -1698,7 +2381,7 @@ static void load_sidebar() {
     for (int i = 0; i < 3 && !g_qrisBmp; i++) {
         char path[MAX_PATH];
         snprintf(path, sizeof(path), "%s", data_path_read(cand[i]).c_str());
-        Bitmap* b = Bitmap::FromFile(W(path).c_str());
+        Bitmap* b = qris_bitmap_baca(path); // v52 terkunci tetap terbaca
         if (b && b->GetLastStatus() == Ok) g_qrisBmp = b;
         else delete b;
     }
@@ -1712,7 +2395,7 @@ static void load_sidebar() {
         for (int i = 0; i < 3 && !g_qrisBmp; i++) {
             char path[MAX_PATH];
             snprintf(path, sizeof(path), "%s", data_path_read(cand[i]).c_str());
-            Bitmap* b = Bitmap::FromFile(W(path).c_str());
+            Bitmap* b = qris_bitmap_baca(path); // v52 terkunci tetap terbaca
             if (b && b->GetLastStatus() == Ok) g_qrisBmp = b;
             else delete b;
         }
@@ -1738,6 +2421,7 @@ static void layout_bottom_bar() {
     int y = rc.bottom - STATUS_H - BOTTOM_H;
     MoveWindow(hZoom, 12, y + 4, 220, 20, TRUE);
     // bar bawah (dari kanan): Pengaturan, Statistik, Antrean PC, Buku Utang
+    // v43: sama server+client lagi (Pengaturan client balik terbatas).
     MoveWindow(hStat, rc.right - 224, y + 4, 100, 20, TRUE);
     MoveWindow(hSet, rc.right - 112, y + 4, 100, 20, TRUE);
     MoveWindow(hQueue, rc.right - 336, y + 4, 100, 20, TRUE);
@@ -1779,7 +2463,7 @@ static std::vector<std::string> kategori_pilihan_load(bool seed_if_missing) {
     bool adaFile = file_exists(path.c_str());
     bool adaPenanda = false;
     if (adaFile) {
-        FILE* kf = fopen(path.c_str(), "r");
+        FILE* kf = cfg_fopen_baca(path);
         if (kf) {
             char ln[256];
             while (fgets(ln, sizeof(ln), kf)) {
@@ -1960,6 +2644,103 @@ static void log_window_event(const char* state) {
     log_launch("JENDELA", buf, 0);
     g_minTrigger[0] = 0;
 }
+// v38: maximize PAKSA + terverifikasi. v37 cuma ShowWindow
+// SW_MAXIMIZE sekali dan hanya kalau nilai checkbox BERUBAH
+// (mk != g_maksimal): kalau maksimal= sudah 1 di config tapi
+// jendela lagi ukuran normal (di-restore manual / startup
+// ke-override shell), centang+Simpan tidak melakukan apa-apa.
+// Sekarang keputusan dari keadaan jendela ASLI (IsZoomed),
+// dicoba berurutan ShowWindow -> SC_MAXIMIZE -> SetWindowPos
+// sebesar area kerja monitor (scaling 125% PC client: rcWork
+// fisik dari MonitorFromWindow, bukan angka tebakan), hasil
+// akhir dicatat ke GameMenu.log buat bukti diagnosis.
+#define IDT_MAXIMIZE 78
+static void force_maximize(HWND hwnd, const char* why) {
+    if (!hwnd || !IsWindow(hwnd)) return;
+    if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
+    if (!IsZoomed(hwnd)) ShowWindow(hwnd, SW_MAXIMIZE);
+    if (!IsZoomed(hwnd)) SendMessageA(hwnd, WM_SYSCOMMAND, SC_MAXIMIZE, 0);
+    RECT work = {0,0,0,0};
+    HMONITOR mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO mi; mi.cbSize = sizeof(mi);
+    if (mon && GetMonitorInfoA(mon, &mi)) work = mi.rcWork;
+    if (!IsZoomed(hwnd) && work.right > work.left && work.bottom > work.top) {
+        SetWindowPos(hwnd, NULL, work.left, work.top,
+                     work.right - work.left, work.bottom - work.top,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    RECT wr = {0,0,0,0}; GetWindowRect(hwnd, &wr);
+    char buf[320];
+    snprintf(buf, sizeof(buf),
+        "maximize %s zoomed=%d rect=%ld,%ld,%ld,%ld work=%ld,%ld,%ld,%ld",
+        why, IsZoomed(hwnd) ? 1 : 0,
+        wr.left, wr.top, wr.right, wr.bottom,
+        work.left, work.top, work.right, work.bottom);
+    log_launch("JENDELA", buf, 0);
+}
+// v42: kebalikan force_maximize -- jendela balik ukuran normal
+// (restore, BUKAN minimize). Dipanggil handler WM_APP+44 saat
+// MAKSIMAL=0 dari server/cache mengubah g_maksimal 1->0.
+// - Zoomed: SW_RESTORE ke ukuran normal sebelumnya.
+// - Minimize dari maximize: JANGAN pop-up (bisa ganggu game);
+//   cukup cabut WPF_RESTORETOMAXIMIZED biar restore manual
+//   berikutnya mendarat di ukuran normal, tetap minimize.
+// - Tidak zoomed tapi rect sebesar area kerja (sisa fallback
+//   SetWindowPos force_maximize v38): kecilkan 1120x680 tengah.
+// Sudah normal = tidak ngapa-ngapain, tidak log (anti kedip:
+// HELLO berkala tidak mengutak-atik jendela yang sudah benar).
+static void force_restore_normal(HWND hwnd, const char* why) {
+    if (!hwnd || !IsWindow(hwnd)) return;
+    RECT work = {0,0,0,0};
+    HMONITOR mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO mi; mi.cbSize = sizeof(mi);
+    if (mon && GetMonitorInfoA(mon, &mi)) work = mi.rcWork;
+    long workW = work.right - work.left, workH = work.bottom - work.top;
+    bool acted = false;
+    if (IsIconic(hwnd)) {
+        WINDOWPLACEMENT wp; wp.length = sizeof(wp);
+        if (GetWindowPlacement(hwnd, &wp) &&
+            (wp.flags & WPF_RESTORETOMAXIMIZED)) {
+            wp.flags &= ~WPF_RESTORETOMAXIMIZED;
+            // ukuran normal tersimpan ikut sebesar layar (sisa
+            // fallback v38) -> ganti 1120x680 tengah area kerja
+            if (workW > 0 && workH > 0 &&
+                wp.rcNormalPosition.right - wp.rcNormalPosition.left >= workW - 2 &&
+                wp.rcNormalPosition.bottom - wp.rcNormalPosition.top >= workH - 2) {
+                long w = workW < 1120 ? workW : 1120;
+                long h = workH < 680 ? workH : 680;
+                wp.rcNormalPosition.left = work.left + (workW - w) / 2;
+                wp.rcNormalPosition.top = work.top + (workH - h) / 2;
+                wp.rcNormalPosition.right = wp.rcNormalPosition.left + w;
+                wp.rcNormalPosition.bottom = wp.rcNormalPosition.top + h;
+            }
+            wp.showCmd = SW_SHOWMINIMIZED; // tetap minimize, tidak pop-up
+            acted = SetWindowPlacement(hwnd, &wp) != FALSE;
+        }
+    } else {
+        if (IsZoomed(hwnd)) { ShowWindow(hwnd, SW_RESTORE); acted = true; }
+        RECT wr = {0,0,0,0}; GetWindowRect(hwnd, &wr);
+        if (workW > 0 && workH > 0 &&
+            wr.right - wr.left >= workW - 2 &&
+            wr.bottom - wr.top >= workH - 2) {
+            long w = workW < 1120 ? workW : 1120;
+            long h = workH < 680 ? workH : 680;
+            SetWindowPos(hwnd, NULL, work.left + (workW - w) / 2,
+                         work.top + (workH - h) / 2, w, h,
+                         SWP_NOZORDER | SWP_NOACTIVATE);
+            acted = true;
+        }
+    }
+    if (!acted) return;
+    RECT wr = {0,0,0,0}; GetWindowRect(hwnd, &wr);
+    char buf[320];
+    snprintf(buf, sizeof(buf),
+        "restore-normal %s zoomed=%d iconic=%d rect=%ld,%ld,%ld,%ld work=%ld,%ld,%ld,%ld",
+        why, IsZoomed(hwnd) ? 1 : 0, IsIconic(hwnd) ? 1 : 0,
+        wr.left, wr.top, wr.right, wr.bottom,
+        work.left, work.top, work.right, work.bottom);
+    log_launch("JENDELA", buf, 0);
+}
 // ---- v33: Main 1 game (monitor proses) ----
 // Ambil nama exe dari target game (buat monitor 1-game).
 // G_EXE -> basename target; G_ROBLOX -> RobloxPlayerBeta.exe;
@@ -1993,7 +2774,7 @@ static std::string except1_lower(const std::string& s) {
 // Isi default kalau file belum ada (server saja yang membuat file).
 static void except1_ensure_default() {
 #if GM_IS_SERVER
-    FILE* f = fopen(except1_path().c_str(), "r");
+    FILE* f = cfg_fopen_baca(except1_path());
     if (f) { fclose(f); return; }
     f = fopen(data_path_write("kecuali-1game.txt").c_str(), "w");
     if (!f) return;
@@ -2009,7 +2790,7 @@ static void except1_ensure_default() {
 static void except1_load() {
     Except1Lock _lock;
     g_except1.clear();
-    FILE* f = fopen(except1_path().c_str(), "r");
+    FILE* f = cfg_fopen_baca(except1_path());
     if (!f) { g_except1Loaded = true; return; }
     char line[256];
     while (fgets(line, sizeof(line), f)) {
@@ -2047,7 +2828,7 @@ static std::string gameexe_path() {
 // Isi default kalau file belum ada (server saja yang membuat file).
 static void gameexe_ensure_default() {
 #if GM_IS_SERVER
-    FILE* f = fopen(gameexe_path().c_str(), "r");
+    FILE* f = cfg_fopen_baca(gameexe_path());
     if (f) { fclose(f); return; }
     f = fopen(data_path_write("daftar-game.txt").c_str(), "w");
     if (!f) return;
@@ -2065,7 +2846,7 @@ static void gameexe_ensure_default() {
 static void gameexe_load() {
     GameexeLock _lock;
     g_gameexe.clear();
-    FILE* f = fopen(gameexe_path().c_str(), "r");
+    FILE* f = cfg_fopen_baca(gameexe_path());
     if (!f) { g_gameexeLoaded = true; return; }
     char line[256];
     while (fgets(line, sizeof(line), f)) {
@@ -2709,6 +3490,35 @@ static bool parse_hello_str_token(const std::string& line, const char* token, st
     out = line.substr(s, e == std::string::npos ? std::string::npos : e - s);
     return true;
 }
+// v42: MAKSIMAL= dari server (HELLO) / server-cache, DUA ARAH
+// simetris. v40/v41 cuma bereaksi nilai 1; nilai 0 diabaikan
+// karena dulu matiin maximize per-PC lewat Pengaturan client.
+// Pengaturan client dihapus v41, jadi sekarang server satu-
+// satunya pengatur: MAKSIMAL=0 membalikkan client maximize ke
+// normal + maksimal=0 ditulis dua salinan disk client (startup
+// berikutnya tetap normal walau server mati). Hanya bertindak
+// saat nilai BERUBAH (transisi g_maksimal) atau disk beda dari
+// perintah server: HELLO/refresh berkala dengan nilai sama
+// tidak menulis file, tidak maximize/restore ulang, tidak
+// kedip, dan tidak melawan maximize/restore manual user.
+// Token tidak ada (server lama) = tidak dipanggil, nilai disk
+// lokal tetap berlaku. Client saja; server tidak berubah.
+static void maksimal_dari_server(int mk, const char* why) {
+#if GM_IS_CLIENT
+    mk = mk ? 1 : 0;
+    if (mk != g_maksimal) {
+        g_maksimal = mk;
+        maksimal_tulis_disk(mk, why);
+        if (g_hwnd) PostMessageA(g_hwnd, WM_APP + 44, 0, 0);
+    } else {
+        int md = 0; bool lg = false;
+        if (!maksimal_baca_disk(&md, &lg) || md != mk || !lg)
+            maksimal_tulis_disk(mk, why);
+    }
+#else
+    (void)mk; (void)why;
+#endif
+}
 // v33: simpan nilai terakhir dari server (server-cache.txt, di folder Data client)
 // Dipakai saat server tidak terjangkau: client pakai nilai terakhir ini.
 static void client_save_server_cache() {
@@ -2721,6 +3531,7 @@ static void client_save_server_cache() {
     fprintf(f, "closeafter=%d\n", g_closeAfterFromServer ? g_closeAfterServer : g_closeAfterPlay);
     fprintf(f, "canclose=%d\n", g_canCloseFromServer ? g_canCloseServer : g_canClose);
     fprintf(f, "minimize=%d\n", g_minimizeFromServer ? g_minimizeServer : g_minimizeAfterPlay);
+    fprintf(f, "maksimal=%d\n", g_maksimal); // v40/v42 nilai maximize terakhir (dua arah)
     fprintf(f, "onegame=%d\n", g_oneGameFromServer ? g_oneGameServer : g_oneGame);
     char dl = g_driveFromServer ? g_driveServer : g_driveLetter;
     if (dl) fprintf(f, "drivelock=%c\n", dl);
@@ -2740,6 +3551,7 @@ static void client_save_server_cache() {
         fprintf(f, "gameexe=%s\n", gj.c_str());
     }
     fclose(f);
+    cfg_hide_cache_files(true); // v44: cache tetap tersembunyi
 #endif
 }
 #if GM_IS_CLIENT
@@ -2756,6 +3568,12 @@ static void client_load_server_cache() {
         if (!line[0] || line[0] == '#') continue;
         if (strncmp(line, "closeafter=", 11) == 0) { g_closeAfterFromServer = true; g_closeAfterServer = atoi(line + 11) ? 1 : 0; }
         else if (strncmp(line, "minimize=", 9) == 0) { g_minimizeFromServer = true; g_minimizeServer = atoi(line + 9) ? 1 : 0; }
+        else if (strncmp(line, "maksimal=", 9) == 0) {
+            // v42 server mati: nilai maximize terakhir dari
+            // server tetap berlaku DUA ARAH (cache 0 juga
+            // membalikkan ke normal) + ditulis ke disk client.
+            maksimal_dari_server(atoi(line + 9) ? 1 : 0, "cache-server");
+        }
         else if (strncmp(line, "canclose=", 9) == 0) { g_canCloseFromServer = true; g_canCloseServer = atoi(line + 9) ? 1 : 0; }
         else if (strncmp(line, "onegame=", 8) == 0) { g_oneGameFromServer = true; g_oneGameServer = atoi(line + 8) ? 1 : 0; }
         else if (strncmp(line, "drivelock=", 10) == 0) {
@@ -2823,6 +3641,14 @@ static void apply_hello_tokens(const std::string& line) {
     int ph = 0;
     if (parse_hello_int_token(line, "PWHAS", &ph)) { g_pwHasFromServer = true; g_pwHasServer = ph ? 1 : 0; }
     else g_pwHasFromServer = false;
+    // v42: MAKSIMAL= dari server DUA ARAH (v40/v41 cuma 1):
+    // 1 -> client maximize, 0 -> client balik ukuran normal,
+    // dua-duanya ditulis ke disk client (startup berikutnya
+    // ikut nilai itu walau server mati). Lihat
+    // maksimal_dari_server (anti kedip: nilai sama = diam).
+    int mk = 0;
+    if (parse_hello_int_token(line, "MAKSIMAL", &mk))
+        maksimal_dari_server(mk, "dari-server");
     client_save_server_cache();
     // v23: kunci X ikut nilai server begitu HELLO diterima
     if (g_hwnd) { HMENU sm = GetSystemMenu(g_hwnd, FALSE);
@@ -2869,7 +3695,7 @@ static bool net_fetch_cover(const std::string& base, const std::string& savePath
 // Muat Bitmap GDI+ dari byte di memori (tanpa file sementara). Return
 // nullptr kalau byte bukan gambar yang dikenali GDI+. Bitmap hasil Clone
 // tidak tergantung stream-nya lagi, jadi stream boleh dilepas.
-#if GM_IS_CLIENT
+// v52: server juga pakai (QRIS terkunci)
 static Bitmap* bitmap_from_memory(const void* data, size_t len) {
     if (!data || len == 0) return nullptr;
     HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE, len);
@@ -2890,6 +3716,7 @@ static Bitmap* bitmap_from_memory(const void* data, size_t len) {
     st->Release(); // hMem ikut dibebaskan (fDeleteOnRelease=TRUE)
     return out;
 }
+#if GM_IS_CLIENT
 // Client: ambil satu file teks panel dari server (HARGA / PENGUMUMAN_TXT).
 // Server balas "<CMD> <nbytes>" + n byte mentah, atau "ERR". Teks diterima
 // apa adanya (baris baru dipertahankan, \r dibuang seperti read_text_file).
@@ -3004,6 +3831,7 @@ static void client_save_cache() {
         remove(path);
         MoveFileExA(tmpPath, path, 0);
     }
+    cfg_hide_cache_files(true); // v44: cache tetap tersembunyi
 }
 static bool client_load_cache() {
     char path[MAX_PATH];
@@ -3438,7 +4266,8 @@ static bool server_send_cover(SOCKET s, const std::string& name) {
     if (name.empty() || name == "." || name == "..") return net_send_line(s, "ERR");
     if (name.find_first_of("\\/:*?\"<>|") != std::string::npos) return net_send_line(s, "ERR");
     if (name.size() > 200) return net_send_line(s, "ERR");
-    std::string path = covers_dir() + "\\" + name; // v20
+    std::string path = cover_find(name, "", nullptr); // v49 semua folder covers
+    if (path.empty()) return net_send_line(s, "ERR");
     FILE* f = fopen(path.c_str(), "rb");
     if (!f) return net_send_line(s, "ERR");
     fseek(f, 0, SEEK_END);
@@ -3467,7 +4296,7 @@ static bool server_send_cover(SOCKET s, const std::string& name) {
 static int read_sidebar_file_bytes(const char* name, std::vector<char>& out) {
     char path[MAX_PATH];
     snprintf(path, sizeof(path), "%s", data_path_read(name).c_str());
-    FILE* f = fopen(path, "rb");
+    FILE* f = cfg_fopen_baca(path);
     if (!f) return 0;
     fseek(f, 0, SEEK_END);
     long sz = ftell(f);
@@ -3712,7 +4541,7 @@ static std::string utang_path() {
     // v23 audit: ikut utang-path.txt sebelah exe sama seperti bot
     // Telegram (dulu GameMenu selalu Data\utang.txt, daftar bisa beda)
     std::string pp = std::string(g_exeDir) + "\\utang-path.txt";
-    FILE* f = fopen(pp.c_str(), "rb");
+    FILE* f = cfg_fopen_baca(pp);
     if (f) {
         char buf[MAX_PATH] = "";
         if (fgets(buf, sizeof(buf), f)) {
@@ -3831,7 +4660,7 @@ static bool utang_del(int idx) {
 // daftar (dan "Operator") tampil apa adanya. File dibaca ulang tiap
 // panggilan supaya Ade bisa ubah isinya tanpa restart server.
 static std::string pc_nama(const std::string& pc) {
-    FILE* f = fopen(data_path_read("pc-nama.txt").c_str(), "r");
+    FILE* f = cfg_fopen_baca(data_path_read("pc-nama.txt"));
     if (!f) return pc;
     char line[256];
     std::string out = pc;
@@ -3887,7 +4716,7 @@ static void barang_load() {
         g_barang.push_back(s);
     };
     tambah("Billing"); // v34 Billing default selalu ada
-    FILE* f = fopen(barang_path().c_str(), "r");
+    FILE* f = cfg_fopen_baca(barang_path());
     if (f) {
         char line[256];
         while (fgets(line, sizeof(line), f)) tambah(line);
@@ -3908,7 +4737,7 @@ static void barang_load() {
     std::string tp2 = data_dir() + "\\tagihan.txt";
     tagPaths[0] = tp1.c_str(); tagPaths[1] = tp2.c_str();
     for (int i = 0; i < 2; i++) {
-        FILE* tf = fopen(tagPaths[i], "rb");
+        FILE* tf = cfg_fopen_baca(tagPaths[i]);
         if (!tf) continue;
         char line[512];
         while (fgets(line, sizeof(line), tf)) {
@@ -3946,10 +4775,10 @@ static void barang_save_locked() { // pemanggil sudah pegang BarangLock
     const std::string paths[2] = {data_path_write("barang.txt"),
                                   std::string(g_exeDir) + "\\barang.txt"};
     for (auto& path : paths) {
-        FILE* f = fopen(path.c_str(), "wb");
+        FILE* f = cfg_fopen_tulis(path, "wb"); // v54 B4
         if (!f) continue;
         for (char c : isi) { if (c == '\n') fputs("\r\n", f); else fputc(c, f); }
-        fclose(f);
+        cfg_fclose_tulis(path, f);
     }
 }
 // v35: hapus/ubah nama barang juga di daftar lambang tagihan.txt
@@ -3960,7 +4789,7 @@ static void tagihan_lambang_ubah(const std::string& nama,
     const std::string paths[2] = {std::string(g_exeDir) + "\\tagihan.txt",
                                   data_dir() + "\\tagihan.txt"};
     for (auto& path : paths) {
-        FILE* f = fopen(path.c_str(), "rb");
+        FILE* f = cfg_fopen_baca(path);
         if (!f) continue;
         std::string t; char b[4096]; size_t n;
         while ((n = fread(b, 1, sizeof(b), f)) > 0) t.append(b, n);
@@ -3990,8 +4819,8 @@ static void tagihan_lambang_ubah(const std::string& nama,
             if (e == std::string::npos) break; a = e + 1;
         }
         if (!berubah) continue;
-        FILE* w = fopen(path.c_str(), "wb");
-        if (w) { fwrite(out.data(), 1, out.size(), w); fclose(w); }
+        FILE* w = cfg_fopen_tulis(path, "wb"); // v54 B4 tagihan ikut
+        if (w) { fwrite(out.data(), 1, out.size(), w); cfg_fclose_tulis(path, w); }
     }
 }
 static bool barang_add(const std::string& nama) {
@@ -4062,7 +4891,7 @@ static std::string akun_path() {
 static void akun_load() {
     AkunLock _lock;
     g_akun.clear();
-    FILE* f = fopen(akun_path().c_str(), "r");
+    FILE* f = cfg_fopen_baca(akun_path());
     if (!f) return;
     char line[256];
     while (fgets(line, sizeof(line), f)) {
@@ -4084,10 +4913,11 @@ static void akun_load() {
     fclose(f);
 }
 static bool akun_save_locked() { // pemanggil sudah pegang AkunLock
-    FILE* f = fopen(data_path_write("akun.txt").c_str(), "w");
+    std::string path = data_path_write("akun.txt");
+    FILE* f = cfg_fopen_tulis(path, "w"); // v54 B4
     if (!f) return false;
     for (auto& a : g_akun) fprintf(f, "%s\t%s\t%d\n", a.nama.c_str(), a.hash.c_str(), a.aktif);
-    return fclose(f) == 0;
+    return cfg_fclose_tulis(path, f);
 }
 static bool akun_check(const std::string& nama, const std::string& pass) {
     AkunLock _lock;
@@ -4156,7 +4986,7 @@ static std::string akun_pending_path() {
 static void akun_pending_load() {
     AkunLock _lock;
     g_akunPending.clear();
-    FILE* f = fopen(akun_pending_path().c_str(), "r");
+    FILE* f = cfg_fopen_baca(akun_pending_path());
     if (!f) return;
     char line[256];
     while (fgets(line, sizeof(line), f)) {
@@ -4172,10 +5002,11 @@ static void akun_pending_load() {
     fclose(f);
 }
 static void akun_pending_save_locked() { // pemanggil sudah pegang AkunLock
-    FILE* f = fopen(data_path_write("akun_pending.txt").c_str(), "w");
+    std::string path = data_path_write("akun_pending.txt");
+    FILE* f = cfg_fopen_tulis(path, "w"); // v54 B4
     if (!f) return;
     for (auto& a : g_akunPending) fprintf(f, "%s\t%s\n", a.nama.c_str(), a.hash.c_str());
-    fclose(f);
+    cfg_fclose_tulis(path, f);
 }
 // Return: 1 = tersimpan sebagai pending, 0 = tidak valid,
 // -1 = nama sudah dipakai (akun aktif maupun sudah menunggu).
@@ -4265,11 +5096,13 @@ static DWORD WINAPI server_client_thread(LPVOID param) {
             // "HELLO GameMenuServer", token tambahan ini diabaikan.
             int ca = g_closeAfterPlay;
             int mn = g_minimizeAfterPlay; // v33.13: kirim nilai GLOBAL minimize_sesudah_main= ke semua client
-            char resp[192];
+            char resp[224];
             char dl[2] = {0, 0};
             if (g_driveLetter) dl[0] = g_driveLetter;
-            snprintf(resp, sizeof(resp), "HELLO GameMenuServer 30 CLOSEAFTER=%d MINIMIZE=%d QUEUE=%d ONEGAME=%d DRIVELOCK=%s PWHAS=%d CANCLOSE=%d",
-                     ca, mn, queue_count(), g_oneGame, dl, pw_has() ? 1 : 0, g_canClose);
+            // v40: MAKSIMAL= ikut dikirim (dulu cuma config
+            // per-PC: server maximize, client tidak).
+            snprintf(resp, sizeof(resp), "HELLO GameMenuServer 30 CLOSEAFTER=%d MINIMIZE=%d QUEUE=%d ONEGAME=%d DRIVELOCK=%s PWHAS=%d CANCLOSE=%d MAKSIMAL=%d",
+                     ca, mn, queue_count(), g_oneGame, dl, pw_has() ? 1 : 0, g_canClose, g_maksimal);
             if (!net_send_line(cs, resp)) break;
         } else if (line == "LIST") {
             if (!server_send_list(cs)) break;
@@ -4512,7 +5345,7 @@ static void prot_ensure_defaults() {
     char path[MAX_PATH];
     FILE* f;
     snprintf(path, sizeof(path), "%s", data_path_read("kata-blokir.txt").c_str());
-    f = fopen(path, "r");
+    f = cfg_fopen_baca(path);
     if (!f) {
         snprintf(path, sizeof(path), "%s", data_path_write("kata-blokir.txt").c_str());
         f = fopen(path, "w");
@@ -4525,7 +5358,7 @@ static void prot_ensure_defaults() {
         }
     } else fclose(f);
     snprintf(path, sizeof(path), "%s", data_path_read("proteksi.txt").c_str());
-    f = fopen(path, "r");
+    f = cfg_fopen_baca(path);
     if (!f) {
         snprintf(path, sizeof(path), "%s", data_path_write("proteksi.txt").c_str());
         f = fopen(path, "w");
@@ -4546,7 +5379,7 @@ static void prot_ensure_defaults() {
 static void prot_load_config() {
     char path[MAX_PATH];
     snprintf(path, sizeof(path), "%s", data_path_read("proteksi.txt").c_str());
-    FILE* f = fopen(path, "r");
+    FILE* f = cfg_fopen_baca(path);
     g_protRedirect[0] = 0;
     g_protKill = 0;
     if (!f) return;
@@ -4570,7 +5403,7 @@ static void prot_save_active() {
     // tulis ulang proteksi.txt dengan nilai aktif terbaru (baris lain dipertahankan)
     char path[MAX_PATH];
     snprintf(path, sizeof(path), "%s", data_path_read("proteksi.txt").c_str());
-    FILE* f = fopen(path, "r");
+    FILE* f = cfg_fopen_baca(path);
     char lines[64][768];
     int n = 0;
     int hasAktif = 0;
@@ -4602,7 +5435,7 @@ static void prot_load_keywords() {
     for (int fi = 0; fi < 2; fi++) {
         char path[MAX_PATH];
         snprintf(path, sizeof(path), "%s", data_path_read(files[fi]).c_str());
-        FILE* f = fopen(path, "r");
+        FILE* f = cfg_fopen_baca(path);
         if (!f) continue;
         char line[256];
         while (fgets(line, sizeof(line), f) && g_protKwCount < PROT_MAX_KW) {
@@ -4651,8 +5484,8 @@ static void prot_redirect_async(int delayMs, const char* url) {
 static void prot_scan_once() {
     if (!g_protActive) return;
     if (GetTickCount() - g_protLastAction < PROT_COOLDOWN_MS) return;
-    prot_load_config();
-    prot_load_keywords();
+    // v53 CPU: cek jendela depan dulu, baru baca config/kata blokir
+    // (dulu dibaca tiap 1 dtk walau browser tidak di depan).
     HWND fg = GetForegroundWindow();
     if (!fg || fg == g_hwnd) return;
     char cls[64] = "";
@@ -4660,6 +5493,9 @@ static void prot_scan_once() {
     int isBrowser = (strcmp(cls, "Chrome_WidgetWin_1") == 0) ||
                     (strcmp(cls, "MozillaWindowClass") == 0);
     if (!isBrowser) return;
+    prot_load_config();
+    prot_load_keywords();
+    if (!g_protActive) return;
     char title[512] = "";
     GetWindowTextA(fg, title, sizeof(title));
     if (!title[0]) return;
@@ -5479,41 +6315,106 @@ static unsigned long long pw_hash(const char* s) {
     while (*s) { h ^= (unsigned char)*s++; h *= 1099511628211ULL; }
     return h;
 }
+// v51: password cocok salinan MANA PUN diterima. Akar v50:
+// pw_read_hash ambil hash pertama tidak kosong (Data\ dulu);
+// salinan Data basi/beda (siklus kunci/backup/pulih) menutupi
+// hash asli sebelah exe, password Ade yang tidak pernah diganti
+// ditolak. Sekarang semua salinan dibaca: Data\, sebelah exe,
+// backup-config semua tanggal, folder lama server (cfg_sumber).
+// Backup hanya dipakai kalau Data+exe dua-duanya tidak terbaca,
+// supaya password yang sengaja diganti/dihapus tidak hidup lagi
+// dari backup. Hash bagus tidak pernah ditimpa kosong: pw_set
+// menulis DUA salinan (Data+exe) + verifikasi baca-ulang.
+static std::vector<std::string> pw_hashes(bool* anyFile) {
+    std::vector<std::string> out;
+    if (anyFile) *anyFile = false;
+    std::vector<std::string> paths = cfg_sumber("password.txt");
+    std::string dataP = data_dir() + "\\password.txt";
+    std::string exeP = std::string(g_exeDir) + "\\password.txt";
+    bool utamaTerbaca = false;
+    for (size_t i = 0; i < paths.size(); i++) {
+        WIN32_FILE_ATTRIBUTE_DATA fa;
+        if (GetFileAttributesExA(paths[i].c_str(), GetFileExInfoStandard, &fa) &&
+            !(fa.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
+            (fa.nFileSizeHigh || fa.nFileSizeLow) && anyFile) *anyFile = true;
+        FILE* f = cfg_fopen_baca(paths[i]);
+        if (!f) continue;
+        char buf[128]; bool dapat = false;
+        while (fgets(buf, sizeof(buf), f)) {
+            trim(buf);
+            if (buf[0]) { out.push_back(buf); dapat = true; break; }
+        }
+        fclose(f);
+        if (dapat && (_stricmp(paths[i].c_str(), dataP.c_str()) == 0 ||
+                      _stricmp(paths[i].c_str(), exeP.c_str()) == 0))
+            utamaTerbaca = true;
+    }
+    if (utamaTerbaca) {
+        // buang hash backup/folder lama: yang berlaku Data+exe
+        std::vector<std::string> utama;
+        for (int k = 0; k < 2; k++) {
+            FILE* f = cfg_fopen_baca(k == 0 ? dataP : exeP);
+            if (!f) continue;
+            char buf[128];
+            while (fgets(buf, sizeof(buf), f)) {
+                trim(buf);
+                if (buf[0]) { utama.push_back(buf); break; }
+            }
+            fclose(f);
+        }
+        if (!utama.empty()) return utama;
+    }
+    return out;
+}
 static bool pw_has() {
-    char path[MAX_PATH];
-    snprintf(path, sizeof(path), "%s", data_path_read("password.txt").c_str());
-    FILE* f = fopen(path, "r");
-    if (!f) return false;
-    char buf[64];
-    bool ok = fgets(buf, sizeof(buf), f) != NULL && buf[0] != 0 && buf[0] != '\n';
-    fclose(f);
-    return ok;
+    bool anyFile = false;
+    if (!pw_hashes(&anyFile).empty()) return true;
+    return anyFile; // file ada tapi terkunci deny: tetap sudah diatur
 }
 static bool pw_check(const char* s) {
-    char path[MAX_PATH];
-    snprintf(path, sizeof(path), "%s", data_path_read("password.txt").c_str());
-    FILE* f = fopen(path, "r");
-    if (!f) return true; // belum ada password -> kebuka
-    char buf[64];
-    if (!fgets(buf, sizeof(buf), f)) { fclose(f); return true; }
-    fclose(f);
-    trim(buf);
+    bool anyFile = false;
+    std::vector<std::string> hs = pw_hashes(&anyFile);
+    if (hs.empty()) return !anyFile; // belum ada password -> kebuka
     char hex[32];
     snprintf(hex, sizeof(hex), "%016llx", pw_hash(s));
-    return strcmp(buf, hex) == 0;
+    for (auto& h : hs) if (_stricmp(h.c_str(), hex) == 0) return true;
+    return false;
 }
 static bool pw_set(const char* s) {
-    char path[MAX_PATH];
-    snprintf(path, sizeof(path), "%s", data_path_write("password.txt").c_str());
+    std::string paths[2] = {data_path_write("password.txt"),
+                            std::string(g_exeDir) + "\\password.txt"};
     if (!s || !s[0]) {
-        remove(path);
-        remove((std::string(g_exeDir)+"\\password.txt").c_str()); // salinan lama
+        // hapus eksplisit: dua salinan utama + salinan backup,
+        // supaya password lama tidak hidup lagi dari backup.
+        for (int i = 0; i < 2; i++) {
+            SetFileAttributesA(paths[i].c_str(), FILE_ATTRIBUTE_NORMAL);
+            remove(paths[i].c_str());
+        }
+        for (auto& p : cfg_sumber("password.txt")) {
+            SetFileAttributesA(p.c_str(), FILE_ATTRIBUTE_NORMAL);
+            remove(p.c_str());
+        }
         return !pw_has();
     }
-    FILE* f = fopen(path, "w");
-    if (!f) return false;
-    fprintf(f, "%016llx\n", pw_hash(s));
-    return fclose(f) == 0;
+    char hex[32];
+    snprintf(hex, sizeof(hex), "%016llx", pw_hash(s));
+    bool ok = false;
+    for (int i = 0; i < 2; i++) {
+        DWORD a = GetFileAttributesA(paths[i].c_str());
+        if (a != INVALID_FILE_ATTRIBUTES)
+            SetFileAttributesA(paths[i].c_str(), a & ~FILE_ATTRIBUTE_READONLY);
+        FILE* f = fopen(paths[i].c_str(), "w");
+        if (!f) continue;
+        fprintf(f, "%s\n", hex);
+        if (fclose(f) != 0) continue;
+        // verifikasi baca-ulang: hash bagus tidak ditimpa kosong
+        FILE* r = fopen(paths[i].c_str(), "r");
+        char buf[128] = "";
+        if (r) { if (!fgets(buf, sizeof(buf), r)) buf[0] = 0; fclose(r); }
+        trim(buf);
+        if (_stricmp(buf, hex) == 0) ok = true;
+    }
+    return ok;
 }
 #if GM_IS_CLIENT
 // v33.22: verifikasi password Pengaturan ke server (didefinisikan di bawah,
@@ -5649,6 +6550,7 @@ static bool pw_prompt(HWND parent) {
     return dlg.ok;
 }
 
+// v43: Pengaturan client balik terbatas, pw_prompt_client dipakai lagi
 #if GM_IS_CLIENT
 // v33.22: apakah server memasang password Pengaturan? (token HELLO PWHAS
 // terakhir atau server-cache.txt; fallback lokal kalau belum pernah dengar
@@ -5696,7 +6598,7 @@ static bool pw_prompt_client(HWND parent) {
     g_pwCheckRemote = false;
     return ok;
 }
-#endif
+#endif // GM_IS_CLIENT (pw_prompt_client)
 
 // ---------------- dialog Pengaturan (semua pengaturan di satu tempat) ----------------
 // Isinya: ukuran poster (Perbesaran, Lebar, Tinggi), Skin, Proteksi on/off
@@ -5716,7 +6618,7 @@ extern "C" void ChatGabungSetOn(int on);
 static bool chat_onoff_read() {
     char path[MAX_PATH];
     snprintf(path, sizeof(path), "%s\\chat-onoff.txt", g_exeDir);
-    FILE* fp = fopen(path, "rb");
+    FILE* fp = cfg_fopen_baca(path);
     if (!fp) return true; // default ON
     char buf[64] = "";
     size_t n = fread(buf, 1, sizeof(buf) - 1, fp);
@@ -5732,8 +6634,8 @@ static bool chat_onoff_read() {
 
 // ---- v15: helper config dialog lengkap + proteksi file ----
 static std::string cfg_read_any(const char* name){
-  std::string p=data_path_read(name); FILE* f=fopen(p.c_str(),"rb");
-  if(!f){p=std::string(g_exeDir)+"\\"+name; f=fopen(p.c_str(),"rb");}
+  std::string p=data_path_read(name); FILE* f=cfg_fopen_baca(p);
+  if(!f){p=std::string(g_exeDir)+"\\"+name; f=cfg_fopen_baca(p);}
   if(!f) return ""; std::string out; char b[4096]; size_t n;
   while((n=fread(b,1,sizeof(b),f))>0) out.append(b,n); fclose(f);
   std::string r; for(char c:out) if(c!='\r') r+=c; return r;
@@ -5769,12 +6671,12 @@ static void kata_blokir_tambahan_hapus(){
 static std::string cfg_read_exe(const char* name){
   // v23: file tab Chat/Tagihan/Jaringan dibaca sebelah exe saja,
   // sama dengan pembaca ChatGabung (salinan basi di Data\ tidak menutupi)
-  std::string p=std::string(g_exeDir)+"\\"+name; FILE* f=fopen(p.c_str(),"rb");
+  std::string p=std::string(g_exeDir)+"\\"+name; FILE* f=cfg_fopen_baca(p);
   if(!f) return ""; std::string out; char b[4096]; size_t n;
   while((n=fread(b,1,sizeof(b),f))>0) out.append(b,n); fclose(f);
   std::string r; for(char c:out) if(c!='\r') r+=c; return r;
 }
-static std::string g_saveFail; // v23 nama file yang gagal ditulis
+// v39: g_saveFail dideklarasikan di atas (sebelum save_tampilan).
 static bool cfg_write_any(const char* name,const std::string& txt,bool exeDir=false){
   // v23 audit: isi sama dengan di disk = tidak ditulis ulang.
   // v34: bandingkan salinan yang BENAR-BENAR akan ditulis.
@@ -5810,36 +6712,228 @@ static std::string scramble_dec(const std::string& in){
 }
 static const char* CFG_LOCK_FILES[]={"tampilan.txt","skin.txt","harga.txt","pengumuman.txt","proteksi.txt","kata-blokir.txt","kata-blokir-tambahan.txt","kecuali-1game.txt","daftar-game.txt","password.txt","barang.txt","akun.txt","akun_pending.txt","pc-nama.txt","qris.png","qris.jpg","qris.jpeg","telegram.txt","server.txt","nama-pc.txt","nama-operator.txt","mode.txt","chat-onoff.txt","call-interval.txt","utang-path.txt","tagihan.txt","inbox-port.txt","kategori.txt","covers-path.txt","teks-berjalan.txt",nullptr};
 static bool cfg_is_locked(){ return file_exists((std::string(g_exeDir)+"\\config-lock.txt").c_str()); }
-static void cfg_icacls(const std::string& path,bool deny){
-  std::string cmd="icacls \""+path+"\" "+(deny?"/deny *S-1-1-0:(W,D)":"/remove:d *S-1-1-0")+" >nul 2>&1";
+static void cfg_icacls(const std::string& path,bool deny,bool tree=false){
+  std::string cmd="icacls \""+path+"\" "+(deny?"/deny *S-1-1-0:(R,W,D)":"/remove:d *S-1-1-0")+(tree?" /T /C":"")+" >nul 2>&1";
   STARTUPINFOA si={sizeof(si)}; PROCESS_INFORMATION pi={}; si.dwFlags=STARTF_USESHOWWINDOW; si.wShowWindow=SW_HIDE;
   std::string c="cmd.exe /c "+cmd;
   if(CreateProcessA(NULL,(LPSTR)c.c_str(),NULL,NULL,FALSE,CREATE_NO_WINDOW,NULL,NULL,&si,&pi)){ WaitForSingleObject(pi.hProcess,5000); CloseHandle(pi.hThread); CloseHandle(pi.hProcess); }
 }
+// v52: kunci = deny BACA+tulis+hapus Everyone (dulu cuma W,D,
+// file terkunci masih bisa dibuka/dibaca user biasa -- Ade
+// 14 Des 22:22). Program tetap bisa baca: fopen gagal karena
+// deny -> deny file itu dicabut sebentar, file dibuka, deny
+// dipasang lagi selagi handle terbuka (ACL dicek saat open).
+// Admin tetap bisa bobol (take ownership/icacls) -- jujur,
+// ini penghalang user biasa, bukan enkripsi.
+// v53 CPU: isi file config di-cache per path (kunci mtime+ukuran).
+// Dulu tiap baca file terkunci spawn cmd+icacls 2x; poll proteksi
+// 1 dtk + ticker 3 dtk + panel bikin belasan spawn/detik (CPU 4%).
+// Isi berubah (mtime/ukuran beda) = cache gugur, baca ulang.
+// Atribut file tetap terbaca walau deny-read (file_exists jalan).
+struct CfgBacaCache{ unsigned long long mtime=0; unsigned long long size=0; std::string isi; };
+static std::map<std::string,CfgBacaCache> g_cfgBacaCache;
+static std::mutex g_cfgBacaMutex;
+static FILE* cfg_tmpfile_isi(const std::string& isi){
+  FILE* t=tmpfile();
+  if(!t){
+    // v54 B2: tmpfile() msvcrt bikin file di root drive CWD,
+    // ditolak user biasa -> semua config kebaca kosong,
+    // password benar ditolak, ensure-default bisa menimpa
+    // daftar-game/proteksi/kategori. Fallback %TEMP% dengan
+    // FILE_FLAG_DELETE_ON_CLOSE (hilang sendiri saat fclose).
+    char dir[MAX_PATH]; DWORD dn=GetTempPathA(sizeof(dir),dir);
+    char tmp[MAX_PATH];
+    if(dn&&dn<sizeof(dir)&&GetTempFileNameA(dir,"gmp",0,tmp)){
+      HANDLE h=CreateFileA(tmp,GENERIC_READ|GENERIC_WRITE,0,NULL,
+        CREATE_ALWAYS,FILE_ATTRIBUTE_TEMPORARY|FILE_FLAG_DELETE_ON_CLOSE,NULL);
+      if(h!=INVALID_HANDLE_VALUE){
+        int fd=_open_osfhandle((intptr_t)h,_O_BINARY);
+        if(fd>=0) t=_fdopen(fd,"w+b");
+        else CloseHandle(h);
+      }
+    }
+    if(!t) return nullptr;
+  }
+  if(!isi.empty()&&fwrite(isi.data(),1,isi.size(),t)!=isi.size()){fclose(t);return nullptr;}
+  rewind(t); return t;
+}
+// v54 B4: tulis file config yang mungkin terkunci deny (R,W,D)
+// + readonly. Dulu barang/akun/akun_pending ditulis fopen polos,
+// gagal diam-diam saat terkunci (perubahan hilang sesudah
+// restart). Sekarang deny+readonly file itu saja dicabut
+// sebentar, sesudah fclose dipasang lagi -- hanya kalau marker
+// kunci masih ada (kalau pemanggil sudah unlock semua, relock
+// urusan pemanggil, pola wl yang sama seperti B1).
+static FILE* cfg_fopen_tulis(const std::string& path,const char* mode){
+  FILE* f=fopen(path.c_str(),mode);
+  if(f) return f;
+  if(!cfg_is_locked()) return nullptr;
+  cfg_icacls(path,false);
+  DWORD a=GetFileAttributesA(path.c_str());
+  if(a!=INVALID_FILE_ATTRIBUTES) SetFileAttributesA(path.c_str(),a&~FILE_ATTRIBUTE_READONLY);
+  f=fopen(path.c_str(),mode);
+  if(!f){ // gagal juga: pasang lagi biar tidak bolong
+    if(a!=INVALID_FILE_ATTRIBUTES) SetFileAttributesA(path.c_str(),FILE_ATTRIBUTE_HIDDEN|FILE_ATTRIBUTE_SYSTEM|FILE_ATTRIBUTE_READONLY);
+    cfg_icacls(path,true);
+  }
+  return f;
+}
+static bool cfg_fclose_tulis(const std::string& path,FILE* f){
+  bool ok=fclose(f)==0;
+  { std::lock_guard<std::mutex> lk(g_cfgBacaMutex); g_cfgBacaCache.erase(path); } // isi berubah, cache baca gugur
+  if(cfg_is_locked()&&file_exists(path.c_str())){
+    SetFileAttributesA(path.c_str(),FILE_ATTRIBUTE_HIDDEN|FILE_ATTRIBUTE_SYSTEM|FILE_ATTRIBUTE_READONLY);
+    cfg_icacls(path,true);
+  }
+  return ok;
+}
+static FILE* cfg_fopen_baca(const std::string& path){
+  WIN32_FILE_ATTRIBUTE_DATA fad;
+  bool statOk=GetFileAttributesExA(path.c_str(),GetFileExInfoStandard,&fad)!=0
+    &&!(fad.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY);
+  unsigned long long mt=0,sz=0;
+  if(statOk){ mt=((unsigned long long)fad.ftLastWriteTime.dwHighDateTime<<32)|fad.ftLastWriteTime.dwLowDateTime;
+    sz=((unsigned long long)fad.nFileSizeHigh<<32)|fad.nFileSizeLow; }
+  if(statOk){ std::lock_guard<std::mutex> lk(g_cfgBacaMutex);
+    auto it=g_cfgBacaCache.find(path);
+    if(it!=g_cfgBacaCache.end()&&it->second.mtime==mt&&it->second.size==sz)
+      return cfg_tmpfile_isi(it->second.isi); }
+  FILE* f=fopen(path.c_str(),"rb");
+  if(!f){
+    if(!cfg_is_locked()||!file_exists(path.c_str())) return nullptr;
+    cfg_icacls(path,false);
+    f=fopen(path.c_str(),"rb");
+    cfg_icacls(path,true);
+    if(!f) return nullptr;
+  }
+  std::string isi; char b[8192]; size_t n;
+  while((n=fread(b,1,sizeof(b),f))>0) isi.append(b,n);
+  fclose(f);
+  if(statOk){ std::lock_guard<std::mutex> lk(g_cfgBacaMutex);
+    CfgBacaCache c; c.mtime=mt; c.size=sz; c.isi=isi; g_cfgBacaCache[path]=c; }
+  return cfg_tmpfile_isi(isi);
+}
+static Bitmap* qris_bitmap_baca(const char* path){
+  FILE* f=cfg_fopen_baca(path);
+  if(!f) return nullptr;
+  std::vector<char> qb; char buf[8192]; size_t n;
+  while((n=fread(buf,1,sizeof(buf),f))>0) qb.insert(qb.end(),buf,buf+n);
+  fclose(f);
+  if(qb.empty()) return nullptr;
+  return bitmap_from_memory(qb.data(),qb.size());
+}
+// v44: cache client (games_cache.txt, server-cache.txt) ditulis
+// program tiap refresh/HELLO, jadi TIDAK dikunci deny/readonly
+// (tulis normal harus jalan) — cukup hidden+system supaya tidak
+// kelihatan/diutak-atik user biasa. Config lain kunci penuh.
+static void cfg_hide_cache_files(bool hide){
+  static const char* cacheFiles[]={"games_cache.txt","server-cache.txt",nullptr};
+  for(int i=0;cacheFiles[i];i++){
+    std::string paths[2]={data_dir()+"\\"+cacheFiles[i],std::string(g_exeDir)+"\\"+cacheFiles[i]};
+    for(auto &path:paths){ if(!file_exists(path.c_str())) continue;
+      if(hide) SetFileAttributesA(path.c_str(),FILE_ATTRIBUTE_HIDDEN|FILE_ATTRIBUTE_SYSTEM);
+      else SetFileAttributesA(path.c_str(),FILE_ATTRIBUTE_NORMAL);
+    }
+  }
+}
+// v45: folder Data\backup-config ikut dikunci seperti config
+// (Ade: backup bisa diedit lalu ditimpa ke file asli). Seluruh
+// isi rekursif: hidden+system+readonly + NTFS deny tulis/hapus
+// (icacls /T). Buka Kunci membuka semuanya lagi. Backup baru
+// tetap bisa dibuat program: sebelum bikin backup, kunci backup
+// dibuka sebentar oleh cfg_lock_apply lalu dikunci lagi sesudah.
+static void cfg_backup_attrs(const std::string& path,bool lock){
+  WIN32_FIND_DATAA fd; HANDLE h=FindFirstFileA((path+"\\*").c_str(),&fd);
+  if(h!=INVALID_HANDLE_VALUE){
+    do{
+      if(strcmp(fd.cFileName,".")==0||strcmp(fd.cFileName,"..")==0) continue;
+      if(fd.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT) continue;
+      std::string child=path+"\\"+fd.cFileName;
+      if(fd.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY) cfg_backup_attrs(child,lock);
+      else SetFileAttributesA(child.c_str(),lock?(FILE_ATTRIBUTE_HIDDEN|FILE_ATTRIBUTE_SYSTEM|FILE_ATTRIBUTE_READONLY):FILE_ATTRIBUTE_NORMAL);
+    }while(FindNextFileA(h,&fd));
+    FindClose(h);
+  }
+  SetFileAttributesA(path.c_str(),lock?(FILE_ATTRIBUTE_HIDDEN|FILE_ATTRIBUTE_SYSTEM|FILE_ATTRIBUTE_READONLY):FILE_ATTRIBUTE_NORMAL);
+}
+static void cfg_backup_lock_apply(bool lock){
+  std::string bak=data_dir()+"\\backup-config";
+  if(GetFileAttributesA(bak.c_str())==INVALID_FILE_ATTRIBUTES) return;
+  if(lock){ cfg_backup_attrs(bak,true); cfg_icacls(bak,true,true); }
+  else { cfg_icacls(bak,false,true); cfg_backup_attrs(bak,false); }
+}
+static bool g_tgLockSkip=false; // v47 telegram gagal diverifikasi: jangan dikunci
 static void cfg_lock_apply(bool lock,bool buatBackup){
   ensure_data_dir();
+  g_tgLockSkip=false;
   if(lock){
     if(buatBackup){
+    cfg_backup_lock_apply(false); // v45: buka sebentar biar backup baru bisa ditulis walau backup lama terkunci
     SYSTEMTIME st; GetLocalTime(&st); char ts[64]; snprintf(ts,sizeof(ts),"%04d%02d%02d-%02d%02d%02d",st.wYear,st.wMonth,st.wDay,st.wHour,st.wMinute,st.wSecond);
     std::string bak=data_dir()+"\\backup-config"; CreateDirectoryA(bak.c_str(),NULL); bak+="\\"+std::string(ts); CreateDirectoryA(bak.c_str(),NULL);
     for(int i=0;CFG_LOCK_FILES[i];i++){ if(strcmp(CFG_LOCK_FILES[i],"telegram.txt")==0) continue; // v23 token tidak dibackup plaintext
       std::string src=cfg_read_any(CFG_LOCK_FILES[i]); if(!src.empty()||file_exists(data_path_read(CFG_LOCK_FILES[i]).c_str())){ FILE* f=fopen((bak+"\\"+CFG_LOCK_FILES[i]).c_str(),"wb"); if(f){fwrite(src.data(),1,src.size(),f);fclose(f);} } }
     }
+#if GM_IS_SERVER
+    // v44: token hanya di server; client tidak menyentuh telegram.txt
+    // sama sekali (file sisa di folder client boleh dihapus manual).
+    // v47: relock saat file masih readonly+deny bikin tulisan ENC1
+    // gagal diam-diam. Cabut deny/atribut telegram dulu, tulis,
+    // verifikasi baca-ulang decode tidak kosong; gagal = telegram
+    // TIDAK ikut dikunci (token plain tetap terbaca, /utang hidup).
+    { std::string tp=std::string(g_exeDir)+"\\telegram.txt";
+      cfg_icacls(tp,false); SetFileAttributesA(tp.c_str(),FILE_ATTRIBUTE_NORMAL); }
     std::string tg=cfg_read_exe("telegram.txt");
     if(!tg.empty()){ std::string a=cfg_line_n(tg,0),b=cfg_line_n(tg,1);
+      std::string pa=scramble_dec(a),pb=scramble_dec(b);
       if(a.rfind("ENC1:",0)!=0) a=scramble_enc(a); if(!b.empty()&&b.rfind("ENC1:",0)!=0) b=scramble_enc(b);
-      cfg_write_any("telegram.txt",a+"\n"+b+"\n",true); }
-  } else {
+      bool wok=cfg_write_any("telegram.txt",a+"\n"+b+"\n",true);
+      std::string rb=cfg_read_exe("telegram.txt");
+      if(!wok||scramble_dec(cfg_line_n(rb,0))!=pa||scramble_dec(cfg_line_n(rb,1))!=pb){
+        // tulis ulang plain + jangan kunci telegram kali ini
+        cfg_write_any("telegram.txt",pa+"\n"+pb+"\n",true);
+        g_tgLockSkip=true;
+      } }
+  }
+#else
+  }
+#endif
+  for(int i=0;CFG_LOCK_FILES[i];i++){
+#if GM_IS_CLIENT
+    if(strcmp(CFG_LOCK_FILES[i],"telegram.txt")==0) continue; // v44 token urusan server
+#endif
+    if(lock&&g_tgLockSkip&&strcmp(CFG_LOCK_FILES[i],"telegram.txt")==0) continue; // v47
+    std::string paths[2]={data_dir()+"\\"+CFG_LOCK_FILES[i],std::string(g_exeDir)+"\\"+CFG_LOCK_FILES[i]};
+    for(auto &path:paths){ if(!file_exists(path.c_str())) continue;
+      if(lock){ SetFileAttributesA(path.c_str(),FILE_ATTRIBUTE_HIDDEN|FILE_ATTRIBUTE_SYSTEM|FILE_ATTRIBUTE_READONLY); cfg_icacls(path,true); }
+      else {
+        // v47: Buka Kunci dulu SetFileAttributes NORMAL sebelum
+        // deny dicabut -- atribut hidden/system/readonly bisa
+        // gagal berubah selagi deny (W,D) masih nempel, file
+        // tetap ilang dari folder walau status terbuka.
+        // Sekarang deny dicabut dulu, atribut dinormalkan,
+        // diverifikasi, diulang sekali kalau masih nempel.
+        cfg_icacls(path,false);
+        SetFileAttributesA(path.c_str(),FILE_ATTRIBUTE_NORMAL);
+        DWORD a=GetFileAttributesA(path.c_str());
+        if(a!=INVALID_FILE_ATTRIBUTES && (a&(FILE_ATTRIBUTE_HIDDEN|FILE_ATTRIBUTE_SYSTEM|FILE_ATTRIBUTE_READONLY))){
+          cfg_icacls(path,false);
+          SetFileAttributesA(path.c_str(),FILE_ATTRIBUTE_NORMAL);
+        }
+      }
+    }
+  }
+  cfg_hide_cache_files(lock); // v44 games_cache/server-cache ikut sembunyi
+  cfg_backup_lock_apply(lock); // v45 Data\backup-config + isinya ikut kunci/buka
+#if GM_IS_SERVER
+  if(!lock){
+    // v47: decrypt telegram SESUDAH deny/atribut dicabut loop di
+    // atas. Dulu decrypt ditulis duluan selagi file readonly+deny,
+    // gagal diam-diam, file nyangkut ENC1 setengah jalan.
     std::string tg=cfg_read_exe("telegram.txt");
     if(!tg.empty()) cfg_write_any("telegram.txt",scramble_dec(cfg_line_n(tg,0))+"\n"+scramble_dec(cfg_line_n(tg,1))+"\n",true);
   }
-  for(int i=0;CFG_LOCK_FILES[i];i++){
-    std::string paths[2]={data_dir()+"\\"+CFG_LOCK_FILES[i],std::string(g_exeDir)+"\\"+CFG_LOCK_FILES[i]};
-    for(auto &path:paths){ if(!file_exists(path.c_str())) continue;
-      if(lock){ cfg_icacls(path,true); SetFileAttributesA(path.c_str(),FILE_ATTRIBUTE_HIDDEN|FILE_ATTRIBUTE_SYSTEM|FILE_ATTRIBUTE_READONLY); }
-      else { SetFileAttributesA(path.c_str(),FILE_ATTRIBUTE_NORMAL); cfg_icacls(path,false); }
-    }
-  }
+#endif
   std::string st=std::string(g_exeDir)+"\\config-lock.txt";
   if(lock){ FILE* f=fopen(st.c_str(),"w"); if(f){fprintf(f,"locked=1\n");fclose(f);} SetFileAttributesA(st.c_str(),FILE_ATTRIBUTE_HIDDEN|FILE_ATTRIBUTE_SYSTEM|FILE_ATTRIBUTE_READONLY); }
   else { SetFileAttributesA(st.c_str(),FILE_ATTRIBUTE_NORMAL); remove(st.c_str()); }
@@ -5919,7 +7013,7 @@ static std::vector<std::pair<std::string,std::string>> lambang_disk_gabung(){
   std::vector<std::pair<std::string,std::string>> v;
   lambang_parse_into(cfg_read_exe("tagihan.txt"),v);
   { std::string p=data_dir()+"\\tagihan.txt";
-    FILE* f=fopen(p.c_str(),"rb");
+    FILE* f=cfg_fopen_baca(p);
     if(f){ std::string t; char b[4096]; size_t n;
       while((n=fread(b,1,sizeof(b),f))>0) t.append(b,n); fclose(f);
       std::string r; for(char c:t) if(c!='\r') r+=c;
@@ -5933,7 +7027,7 @@ static std::vector<std::pair<std::string,std::string>> lambang_disk_gabung(){
   // yang benar-benar dihapus tidak hidup lagi dari sini.
   { const std::string bp[2]={data_dir()+"\\barang.txt",
                              std::string(g_exeDir)+"\\barang.txt"};
-    for(auto &path:bp){ FILE* f=fopen(path.c_str(),"rb"); if(!f) continue;
+    for(auto &path:bp){ FILE* f=cfg_fopen_baca(path); if(!f) continue;
       std::string t; char b[4096]; size_t n;
       while((n=fread(b,1,sizeof(b),f))>0) t.append(b,n); fclose(f);
       size_t a=0;
@@ -6143,6 +7237,10 @@ static void set_apply(SetDlg* d) {
     { char b[16]; snprintf(b,sizeof(b),"%d",w); SetWindowTextA(d->hW,b);
       snprintf(b,sizeof(b),"%d",h); SetWindowTextA(d->hH,b); } // v23 clamp kelihatan
     g_skin = (SendMessageA(d->hSkin1, BM_GETCHECK, 0, 0) == BST_CHECKED) ? 1 : 0;
+#if GM_IS_SERVER
+    // v43 audit: proteksi + umum global milik server; di client
+    // kontrolnya tidak tampil, Terapkan/Simpan client TIDAK boleh
+    // menimpa nilai global dari kontrol tersembunyi basi.
     g_protActive = (SendMessageA(d->hProt, BM_GETCHECK, 0, 0) == BST_CHECKED) ? 1 : 0;
     if (IsWindowEnabled(d->hClose)) g_canClose = (SendMessageA(d->hClose, BM_GETCHECK, 0, 0) == BST_CHECKED) ? 1 : 0;
     // v33.1: checkbox "tutup sesudah main" — GLOBAL. Server: nilai ini yang
@@ -6159,6 +7257,7 @@ static void set_apply(SetDlg* d) {
     if (IsWindowEnabled(d->hMinimize)) {
         g_minimizeAfterPlay = (SendMessageA(d->hMinimize, BM_GETCHECK, 0, 0) == BST_CHECKED) ? 1 : 0;
     }
+#endif // GM_IS_SERVER (proteksi + umum global)
     // v33.16: teks berjalan pengumuman (per-client, tampilan sendiri;
     // dikembalikan dari v33.14 — yang dihapus cuma bacaan antrean-nya).
     g_tickerOn = (SendMessageA(d->hTicker, BM_GETCHECK, 0, 0) == BST_CHECKED) ? 1 : 0;
@@ -6221,7 +7320,11 @@ static void set_apply(SetDlg* d) {
     g_bgW = bw; g_bgH = bh;
     { char b[16]; snprintf(b,sizeof(b),"%d",bw); SetWindowTextA(d->hBgW,b);
       snprintf(b,sizeof(b),"%d",bh); SetWindowTextA(d->hBgH,b); }
+#if GM_IS_SERVER
     // panel kiri + maximize (24 Nov 10:56, dari dialog Pengaturan)
+    // v43: client TIDAK membaca panel/maximal dari dialog --
+    // panel kiri milik server, maximize client diatur server
+    // saja (MAKSIMAL= dua arah v42); checkbox client disabled.
     char pbw[16], pqr[16];
     GetWindowTextA(d->hPanelW, pbw, sizeof(pbw));
     GetWindowTextA(d->hPanelQr, pqr, sizeof(pqr));
@@ -6236,7 +7339,19 @@ static void set_apply(SetDlg* d) {
     g_panelHarga = (SendMessageA(d->hPanelHarga, BM_GETCHECK, 0, 0) == BST_CHECKED) ? 1 : 0;
     g_panelUmum = (SendMessageA(d->hPanelUmum, BM_GETCHECK, 0, 0) == BST_CHECKED) ? 1 : 0;
     g_panelBuka = (SendMessageA(d->hPanelBuka, BM_GETCHECK, 0, 0) == BST_CHECKED) ? 1 : 0;
-    g_maksimal = (SendMessageA(d->hMaximal, BM_GETCHECK, 0, 0) == BST_CHECKED) ? 1 : 0;
+    { int mk = (SendMessageA(d->hMaximal, BM_GETCHECK, 0, 0) == BST_CHECKED) ? 1 : 0;
+      // v38: langsung maximize/restore pas Terapkan/Simpan dari
+      // keadaan jendela ASLI. v37 hanya jalan kalau mk != g_maksimal,
+      // jadi maksimal=1 yang sudah tersimpan + jendela normal =
+      // centang+Simpan diam saja (laporan Ade 14 Des 03:02).
+      g_maksimal = mk;
+      // v40: Terapkan juga menulis maksimal= ke disk dua
+      // salinan (dulu cuma memori: checkbox kecentang tapi
+      // disk 0, restart balik normal -- laporan Ade).
+      maksimal_tulis_disk(mk, "pengaturan");
+      if (g_hwnd && mk && !IsZoomed(g_hwnd)) force_maximize(g_hwnd, "pengaturan");
+      else if (g_hwnd && !mk && IsZoomed(g_hwnd)) ShowWindow(g_hwnd, SW_RESTORE); }
+#endif // GM_IS_SERVER (panel kiri + maximize)
 #if !GM_IS_CLIENT
     // v33: 1-game + kunci drive (server saja; client pakai nilai server,
     // kontrolnya di-disable di dialog jadi blok ini tidak pernah jalan di client)
@@ -6962,6 +8077,12 @@ static void emoji_pick_popup(SetDlg* d,HWND target,HWND anchor,const wchar_t* ti
   }
 }
 static bool set_validate(SetDlg* d){
+#if GM_IS_CLIENT
+  // v43: yang divalidasi di sini (token/redirect/port) semua
+  // tab server, tidak tampil di client -- jangan sampai nilai
+  // lokal basi menghalangi Simpan tampilan client.
+  (void)d; return true;
+#endif
   // v23: nilai tidak sah ditolak sebelum dialog tutup, bukan diam-diam
   std::string tok=dlg_text(d->hToken), cid=dlg_text(d->hChatId);
   trim_str(tok); trim_str(cid);
@@ -6998,6 +8119,20 @@ static void set_save_extra(SetDlg* d){
   std::string judul=dlg_text(d->hJudul); trim_str(judul);
   if(judul.size()>200) judul=judul.substr(0,200);
   g_judul=judul.empty()?"GameMenu+":judul; update_display_title(); SetWindowTextA(g_hwnd,g_displayTitle.c_str());
+#if GM_IS_CLIENT
+  // v43 audit simpan client: HANYA judul (tab Tampilan) yang
+  // ditulis jalur ini (lewat save_tampilan sesudahnya).
+  // Semua di bawah milik server/global dan TIDAK tampil di
+  // client: harga/pengumuman/teks-berjalan, daftar/kecuali
+  // 1-game, kata-blokir + proteksi, kategori, jaringan
+  // (server.txt/port/inbox/nama-pc/pc-nama), telegram token+
+  // Chat ID, nama operator, call-interval, tagihan/lambang,
+  // barang, utang-path, covers-path. Simpan client tidak
+  // boleh menulis ulang file itu dari nilai lokal basi
+  // (termasuk remove nama-pc.txt kalau kotak kosong).
+  if(wasLocked) cfg_lock_apply(true,false);
+  return;
+#endif
 #if GM_IS_SERVER
   // v23: harga/pengumuman/daftar/kecuali milik server; client tidak
   // menulis file lokalnya (bisa mengalahkan default kalau jadi server)
@@ -7106,6 +8241,20 @@ static void set_save_extra(SetDlg* d){
       if(cid.empty()||cid.find('*')!=std::string::npos) cid=d->origChatId;
     }
     { std::string wtok=tok,wcid=cid;
+      // v47 GUARD: token valid di disk tidak boleh ditimpa kosong/
+      // invalid dari dialog (origToken kosong karena file tidak
+      // terbaca saat dialog dibuka -> Simpan mengosongkan
+      // telegram.txt -> poll server mati, /utang tidak dibalas).
+      // Hapus token hanya lewat checkbox Hapus token.
+      if(!dlg_check(d->hTokenDel)){
+        std::string disk=cfg_read_exe("telegram.txt");
+        std::string dtok=scramble_dec(cfg_line_n(disk,0));
+        std::string dcid=scramble_dec(cfg_line_n(disk,1));
+        bool tokOk=tok.find(':')!=std::string::npos&&tok.find(' ')==std::string::npos;
+        bool cidOk=!cid.empty()&&cid.find_first_not_of("-0123456789")==std::string::npos;
+        if(!tokOk&&dtok.find(':')!=std::string::npos){ tok=dtok; wtok=tok; }
+        if(!cidOk&&!dcid.empty()&&dcid.find_first_not_of("-0123456789")==std::string::npos){ cid=dcid; wcid=cid; }
+      }
       if(d->origEnc&&!cfg_is_locked()&&!tok.empty()){ wtok=scramble_enc(tok); wcid=cid.empty()?cid:scramble_enc(cid); }
       cfg_write_any("telegram.txt",wtok+"\n"+wcid+"\n",true); }
     d->origToken=tok; d->origChatId=cid;
@@ -7238,9 +8387,18 @@ static void set_save_extra(SetDlg* d){
 // dan file latar/QRIS hasil browse dikembalikan dari backup.
 static void set_cancel(SetDlg* d){
   if(!d) return;
-  if (ChatGabungGetOn() != (d->chatOnPrev ? 1 : 0))
-      ChatGabungSetOn(d->chatOnPrev ? 1 : 0);
+  if (ChatGabungGetOn() != (d->chatOnPrev ? 1 : 0)) {
+      bool wl=cfg_is_locked(); if(wl) cfg_lock_apply(false,false);
+      ChatGabungSetOn(d->chatOnPrev ? 1 : 0); // v44 chat-onoff terkunci
+      if(wl) cfg_lock_apply(true,false);
+  }
+#if GM_IS_CLIENT
+  int maksSebelum = g_maksimal; // v43 maximize client milik server
+#endif
   load_tampilan();
+#if GM_IS_CLIENT
+  g_maksimal = maksSebelum; // load_tampilan baca disk, jangan timpa nilai server
+#endif
   load_skin();
   // snapshot menang atas file (file bisa belum ada / kunci belum ada)
   g_zoom=d->snapZoom; g_baseW=d->snapW; g_baseH=d->snapH; g_skin=d->snapSkin;
@@ -7249,7 +8407,13 @@ static void set_cancel(SetDlg* d){
   SIDEBAR_W=d->snapPanelW; g_panelQr=d->snapPanelQr;
   g_panelQris=d->snapPanelQris; g_panelHarga=d->snapPanelHarga;
   g_panelUmum=d->snapPanelUmum; g_panelBuka=d->snapPanelBuka;
-  g_maksimal=d->snapMaksimal; g_oneGame=d->snapOneGame;
+#if GM_IS_SERVER
+  g_maksimal=d->snapMaksimal; // v38 Batal balikin dari keadaan asli
+  maksimal_tulis_disk(d->snapMaksimal, "batal"); // v40 disk ikut balik
+  if (g_hwnd && d->snapMaksimal && !IsZoomed(g_hwnd)) force_maximize(g_hwnd, "batal");
+  else if (g_hwnd && !d->snapMaksimal && IsZoomed(g_hwnd)) ShowWindow(g_hwnd, SW_RESTORE);
+#endif // GM_IS_SERVER: v43 Batal client tidak sentuh maksimal/jendela
+  g_oneGame=d->snapOneGame;
   g_protActive=d->snapProt; g_driveLetter=d->snapDrive;
   g_bgColor=d->snapBgColor; g_bgCustom=d->snapBgCustom;
   g_bgImage=d->snapBgImage; g_bgW=d->snapBgW; g_bgH=d->snapBgH;
@@ -7257,9 +8421,14 @@ static void set_cancel(SetDlg* d){
   g_bgImageFile[sizeof(g_bgImageFile)-1]=0;
   g_judul=d->snapJudul.empty()?"GameMenu+":d->snapJudul;
   update_display_title(); SetWindowTextA(g_hwnd,g_displayTitle.c_str());
+#if GM_IS_SERVER
+  // v43: jaringan/database/isi panel+ticker milik server;
+  // Batal client tidak menimpa nilai dari server yang bisa
+  // saja baru masuk selama dialog kebuka.
   g_serverHost=d->snapServer; g_serverPort=d->snapPort;
   g_dbPathCfg=d->snapDbPath;
   g_hargaText=d->snapHarga; g_umumText=d->snapUmum; g_tickerText=d->snapTickerText; g_tickerOff=0; // v32
+#endif
   // pulihkan file browse yang sudah tertimpa
   auto pulih=[&](const std::string& path,const std::string& data,bool ada,bool sudah){
     if(!sudah||path.empty()) return;
@@ -7270,10 +8439,12 @@ static void set_cancel(SetDlg* d){
     if(wl) cfg_lock_apply(true,false);
   };
   pulih(d->bakBgPath,d->bakBgData,d->bakBgAda,d->bakBgSudah);
+#if GM_IS_SERVER
   pulih(d->bakQrisPath,d->bakQrisData,d->bakQrisAda,d->bakQrisSudah);
-  db_reopen();
+  db_reopen(); // v43 client: database dari server, Batal jangan buka ulang lokal
   prot_load_config();
   prot_load_keywords();
+#endif
   load_bg_image();
   load_sidebar();
   apply_close_lock();
@@ -7356,6 +8527,23 @@ static LRESULT CALLBACK SetDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
     case WM_COMMAND: {
         int id = LOWORD(wParam);
         if (!d) break;
+#if GM_IS_CLIENT
+        // v43 audit: tombol tab server (proteksi/password/QRIS/
+        // database/covers/kategori/kunci file/impor-ekspor/
+        // emoji Tagihan/path Tagihan) tidak tampil di client;
+        // handler-nya sekalian dimatikan biar tidak ada jalur
+        // tulis config server dari dialog client.
+        if (id == ST_PROTSET || id == ST_DBSET || id == ST_PWSAVE ||
+            id == ST_QRISFILE || id == ST_COVERS_OPEN ||
+            id == ST_COVERS_BROWSE || id == ST_UTANG_BROWSE ||
+            id == ST_KAT_TAMBAH || id == ST_KAT_HAPUS ||
+            id == ST_LOCKFILES || id == ST_UNLOCKFILES ||
+            id == ST_TAG_LAMBANG_PICK ||
+            (id >= ST_TAG_EMOJI_PICK_ORANG && id <= ST_TAG_EMOJI_PICK_LAIN) ||
+            (id >= ST_IMPEXP0 && id < ST_IMPEXP0 + 12) ||
+            (id >= ST_EMOJI_PICK0 && id < ST_EMOJI_PICK0 + EMOJI_PICK_N))
+            break;
+#endif
         // v22: catat kotak emoji yang sedang fokus; kotak ikon
         // satu-baris diseleksi semua biar emoji pilihan mengganti lama.
         if (HIWORD(wParam) == EN_SETFOCUS &&
@@ -7567,7 +8755,7 @@ static LRESULT CALLBACK SetDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
               std::string dst=data_path_write(dot&&_stricmp(dot,".png")==0?"qris.png":"qris.jpg");
               // v23 backup buat Batal + unlock + cek hasil + ekstensi lama dibuang
               if(!d->bakQrisSudah){ d->bakQrisPath=dst; d->bakQrisSudah=true;
-                FILE* bf=fopen(dst.c_str(),"rb"); d->bakQrisAda=bf!=nullptr;
+                FILE* bf=cfg_fopen_baca(dst); d->bakQrisAda=bf!=nullptr; // v54 B3: QRIS terkunci tetap kebaca buat backup Batal
                 if(bf){ char bb[8192]; size_t nn; while((nn=fread(bb,1,sizeof(bb),bf))>0) d->bakQrisData.append(bb,nn); fclose(bf); } }
               bool wl=cfg_is_locked(); if(wl)cfg_lock_apply(false);
               bool okc=_stricmp(file,dst.c_str())==0 || CopyFileA(file,dst.c_str(),FALSE);
@@ -7721,16 +8909,23 @@ static LRESULT CALLBACK SetDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
                     MB_OK | (ok ? MB_ICONINFORMATION : MB_ICONWARNING));
 #endif
         } else if (id == ST_LOCKFILES || id == ST_UNLOCKFILES) {
-            if(!pw_has()){ MessageBoxA(hwnd,"Atur password Pengaturan dulu sebelum kunci file.","Pengaturan",MB_OK|MB_ICONWARNING); }
+            if(id==ST_LOCKFILES && !pw_has()){ MessageBoxA(hwnd,"Atur password Pengaturan dulu sebelum kunci file.","Pengaturan",MB_OK|MB_ICONWARNING); }
             else if(pw_prompt(hwnd)){ cfg_lock_apply(id==ST_LOCKFILES);
               SetWindowTextA(d->hLockStatus,cfg_is_locked()?"File config: TERKUNCI":"File config: terbuka (bisa diedit dari folder)"); }
         } else if (id == ST_APPLY) {
             if (!set_validate(d)) break;
             // Terapkan: langsung keliatan di menu utama, dialog tetap kebuka,
             // belum disimpan ke file (Simpan yang menyimpan)
+            g_saveFail.clear(); // v40 Terapkan menulis maksimal=
             { bool wl=cfg_is_locked(); if(wl)cfg_lock_apply(false);
               set_apply(d);
               if(wl)cfg_lock_apply(true,false); }
+            if (!g_saveFail.empty()) {
+                MessageBoxA(hwnd, ("Gagal menulis file: "+g_saveFail+
+                    "\nBuka maximize belum tersimpan ke disk.").c_str(),
+                    "Pengaturan", MB_OK | MB_ICONWARNING);
+                g_saveFail.clear();
+            }
             { char gi[128]; snprintf(gi,sizeof(gi),"Daftar game: %d game",(int)g_games.size());
               if(d->hGamesInfo) SetWindowTextA(d->hGamesInfo,gi); }
             g_msg = "Diterapkan (belum disimpan).";
@@ -7747,7 +8942,9 @@ static LRESULT CALLBACK SetDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
             set_apply(d);
             set_save_extra(d);
             save_skin();
-            prot_save_active();
+#if GM_IS_SERVER
+            prot_save_active(); // v43 proteksi milik server
+#endif
             save_tampilan();
             if (wl) cfg_lock_apply(true,false);
             if (!g_saveFail.empty()) {
@@ -7768,6 +8965,13 @@ static LRESULT CALLBACK SetDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         LPNMHDR nm = (LPNMHDR)lParam;
         if (d && nm->hwndFrom == d->hTab && nm->code == TCN_SELCHANGE) {
             int t = (int)SendMessageA(d->hTab, TCM_GETCURSEL, 0, 0);
+#if GM_IS_CLIENT
+            // v43: tab client cuma 2 (Tampilan, Umum); Umum =
+            // tab internal 2. Tab server lain tidak ada di
+            // tab control client, tidak bisa dipilih.
+            if (t == 1) t = 2;
+            else if (t != 0) t = -1;
+#endif
             if (t >= 0 && t < 8) {
                 tab_show(d, t);
                 InvalidateRect(hwnd, NULL, FALSE);
@@ -7785,6 +8989,10 @@ static LRESULT CALLBACK SetDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
     return 0;
 }
 static bool settings_dialog(HWND parent) {
+    // v43: Pengaturan client BALIK tapi TERBATAS kayak kemarin
+    // (v13/v33.22): cuma tab Tampilan + Umum (teks berjalan +
+    // Chat aktif), dikunci password server (pw_prompt_client).
+    // v41/v42 salah menghapus total. Server tetap 8 tab.
     static bool registered = false;
     if (!registered) {
         WNDCLASSA wc = {0};
@@ -7846,6 +9054,10 @@ static bool settings_dialog(HWND parent) {
     strncpy(dlg.bgImageFile, g_bgImageFile, sizeof(dlg.bgImageFile) - 1);
     dlg.bgImageFile[sizeof(dlg.bgImageFile) - 1] = 0;
     dlg.bgThumb = load_thumb(dlg.bgImageFile);
+    // v40: checkbox dari DISK, bukan memori basi.
+#if GM_IS_SERVER
+    maksimal_sinkron_disk("buka-pengaturan");
+#endif // v43 client: g_maksimal dari server/cache/startup, dialog tidak sinkron disk
     // v23 snapshot Batal
     dlg.snapZoom=g_zoom; dlg.snapW=g_baseW; dlg.snapH=g_baseH; dlg.snapSkin=g_skin;
     dlg.snapCanClose=g_canClose; dlg.snapCloseAfter=g_closeAfterPlay;
@@ -7875,8 +9087,13 @@ static bool settings_dialog(HWND parent) {
         12, 8, 616, 24, hwnd, (HMENU)ST_TAB, NULL, NULL);
     SendMessageA(dlg.hTab, WM_SETFONT, (WPARAM)f, TRUE);
     {
+#if GM_IS_CLIENT
+        const char* tabNames[2] = {"Tampilan", "Umum"}; // v43 terbatas kayak kemarin
+        for (int i = 0; i < 2; i++) {
+#else
         const char* tabNames[8] = {"Tampilan", "Panel Kiri", "Umum", "Proteksi", "Database", "Jaringan", "Chat", "Tagihan"};
         for (int i = 0; i < 8; i++) {
+#endif
             TCITEMA ti = {0};
             ti.mask = TCIF_TEXT;
             ti.pszText = (LPSTR)tabNames[i];
@@ -7993,6 +9210,23 @@ static bool settings_dialog(HWND parent) {
         WS_VISIBLE | WS_CHILD, 290, 248, 20, 18, hwnd, NULL, NULL, NULL);
     SendMessageA(hLbg2q, WM_SETFONT, (WPARAM)f, TRUE);
     tab_reg(&dlg, 0, hLbg2q);
+    // v37: Buka maximize di tab Tampilan, langsung berlaku pas
+    // Terapkan/Simpan (tidak nunggu restart lagi).
+#if GM_IS_CLIENT
+    // v43: maximize TETAP KELIHATAN di client tapi mati --
+    // diatur dari server saja (MAKSIMAL= dua arah v42).
+    dlg.hMaximal = CreateWindowA("BUTTON", "Buka maximize (diatur dari server)",
+        WS_VISIBLE | WS_CHILD | BS_AUTOCHECKBOX, 12, 312, 380, 20, hwnd, (HMENU)ST_MAXIMAL, NULL, NULL);
+#else
+    dlg.hMaximal = CreateWindowA("BUTTON", "Buka maximize (PC nyala langsung maximize)",
+        WS_VISIBLE | WS_CHILD | BS_AUTOCHECKBOX, 12, 312, 340, 20, hwnd, (HMENU)ST_MAXIMAL, NULL, NULL);
+#endif
+    SendMessageA(dlg.hMaximal, WM_SETFONT, (WPARAM)f, TRUE);
+    tab_reg(&dlg, 0, dlg.hMaximal);
+    SendMessageA(dlg.hMaximal, BM_SETCHECK, g_maksimal ? BST_CHECKED : BST_UNCHECKED, 0);
+#if GM_IS_CLIENT
+    EnableWindow(dlg.hMaximal, FALSE);
+#endif
     EnableWindow(dlg.hBgWLab, dlg.bgImage);
     EnableWindow(dlg.hBgW, dlg.bgImage);
     EnableWindow(dlg.hBgHLab, dlg.bgImage);
@@ -8058,8 +9292,14 @@ tab_reg(&dlg, 2, dlg.hMinimize);
     // v33.16: teks berjalan pengumuman (per-client, tampilan sendiri) —
     // checkbox dikembalikan dari v33.14 dengan label baru tanpa "antrean"
     // (bacaan antrean tetap dihapus dari ticker, v33.14).
+#if GM_IS_CLIENT
+    // v43 Umum client cuma 2 checkbox: ticker naik ke atas
+    dlg.hTicker = CreateWindowA("BUTTON", "Tampilkan teks berjalan",
+        WS_VISIBLE | WS_CHILD | BS_AUTOCHECKBOX, 12, 64, 300, 20, hwnd, (HMENU)ST_TICKER, NULL, NULL);
+#else
     dlg.hTicker = CreateWindowA("BUTTON", "Tampilkan teks berjalan",
         WS_VISIBLE | WS_CHILD | BS_AUTOCHECKBOX, 12, 148, 300, 20, hwnd, (HMENU)ST_TICKER, NULL, NULL);
+#endif
     SendMessageA(dlg.hTicker, WM_SETFONT, (WPARAM)f, TRUE);
     tab_reg(&dlg, 2, dlg.hTicker);
     SendMessageA(dlg.hTicker, BM_SETCHECK, g_tickerOn ? BST_CHECKED : BST_UNCHECKED, 0);
@@ -8068,6 +9308,21 @@ tab_reg(&dlg, 2, dlg.hMinimize);
     // OFF server = poll Telegram + inbox HTTP berhenti, GameMenu tetap
     // jalan. Berlaku langsung saat Terapkan/Simpan, tanpa restart.
     dlg.chatOnPrev = ChatGabungGetOn()!=0; // v23 keadaan memori
+#if GM_IS_CLIENT
+    // v43: di client Chat aktif tampil di tab Umum (kayak
+    // kemarin), bukan tab Chat. Satu kontrol, tidak dobel.
+    dlg.hChatOn = CreateWindowA("BUTTON", "Chat aktif (ON/OFF chat)",
+        WS_VISIBLE | WS_CHILD | BS_AUTOCHECKBOX, 12, 92, 360, 20, hwnd, (HMENU)ST_CHATON, NULL, NULL);
+    SendMessageA(dlg.hChatOn, WM_SETFONT, (WPARAM)f, TRUE);
+    tab_reg(&dlg, 2, dlg.hChatOn);
+    SendMessageA(dlg.hChatOn, BM_SETCHECK, dlg.chatOnPrev ? BST_CHECKED : BST_UNCHECKED, 0);
+    HWND hChatNote = CreateWindowA("STATIC",
+        "Klik centang = chat langsung ON/OFF, tanpa restart.\r\n"
+        "Tersimpan di chat-onoff.txt sebelah program (isi on/off).",
+        WS_VISIBLE | WS_CHILD, 12, 116, 560, 32, hwnd, NULL, NULL, NULL);
+    SendMessageA(hChatNote, WM_SETFONT, (WPARAM)f, TRUE);
+    tab_reg(&dlg, 2, hChatNote);
+#else
     dlg.hChatOn = CreateWindowA("BUTTON", "Chat aktif (ON/OFF chat)",
         WS_VISIBLE | WS_CHILD | BS_AUTOCHECKBOX, 12, 40, 360, 20, hwnd, (HMENU)ST_CHATON, NULL, NULL);
     SendMessageA(dlg.hChatOn, WM_SETFONT, (WPARAM)f, TRUE);
@@ -8079,6 +9334,7 @@ tab_reg(&dlg, 2, dlg.hMinimize);
         WS_VISIBLE | WS_CHILD, 12, 64, 560, 32, hwnd, NULL, NULL, NULL);
     SendMessageA(hChatNote, WM_SETFONT, (WPARAM)f, TRUE);
     tab_reg(&dlg, 6, hChatNote);
+#endif
 #if GM_IS_CLIENT
     // v15: semua tab tampil di client; pengaturan global server terkunci.
     EnableWindow(dlg.hClose, FALSE);
@@ -8257,11 +9513,8 @@ tab_reg(&dlg, 2, dlg.hMinimize);
     SendMessageA(dlg.hPanelBuka, WM_SETFONT, (WPARAM)f, TRUE);
     tab_reg(&dlg, 1, dlg.hPanelBuka);
     SendMessageA(dlg.hPanelBuka, BM_SETCHECK, g_panelBuka ? BST_CHECKED : BST_UNCHECKED, 0);
-    dlg.hMaximal = CreateWindowA("BUTTON", "Buka maximize (butuh restart)",
-        WS_VISIBLE | WS_CHILD | BS_AUTOCHECKBOX, 220, 120, 230, 20, hwnd, (HMENU)ST_MAXIMAL, NULL, NULL);
-    SendMessageA(dlg.hMaximal, WM_SETFONT, (WPARAM)f, TRUE);
-    tab_reg(&dlg, 1, dlg.hMaximal);
-    SendMessageA(dlg.hMaximal, BM_SETCHECK, g_maksimal ? BST_CHECKED : BST_UNCHECKED, 0);
+    // v37: checkbox Buka maximize pindah ke tab Tampilan (di bawah),
+    // Ade nyari di Tampilan, dulu nyangkut di Panel Kiri.
 
     // ===== v15: kontrol tambahan semua tab =====
     auto mkLab=[&](int tab,const char* txt,int x,int y,int w){ HWND h=CreateWindowA("STATIC",txt,WS_VISIBLE|WS_CHILD,x,y,w,18,hwnd,NULL,NULL,NULL); SendMessageA(h,WM_SETFONT,(WPARAM)f,TRUE); tab_reg(&dlg,tab,h); return h; };
@@ -8313,12 +9566,12 @@ tab_reg(&dlg, 2, dlg.hMinimize);
     EnableWindow(dlg.hQrisPath,FALSE); EnableWindow(hQrisBrowse,FALSE);
 #endif
     // Umum: daftar/kecuali
-    mkLab(2,"Daftar game 1-game (satu exe per baris):",12,186,300); dlg.hDaftarGame=mkEdit(2,ST_DAFTARGAME,cfg_read_any("daftar-game.txt"),12,206,300,192,true); // v28 naik, celah kosong diisi
+    HWND hDaftarLab=mkLab(2,"Daftar game 1-game (satu exe per baris):",12,186,300); dlg.hDaftarGame=mkEdit(2,ST_DAFTARGAME,cfg_read_any("daftar-game.txt"),12,206,300,192,true); // v28 naik, celah kosong diisi
     HWND hDaftarImp=mkBtn(2,ST_IMPEXP0+2,"Impor txt",12,406,145); HWND hDaftarExp=mkBtn(2,ST_IMPEXP0+3,"Ekspor txt",167,406,145);
 #if GM_IS_CLIENT
     EnableWindow(dlg.hDaftarGame,FALSE); EnableWindow(hDaftarImp,FALSE); EnableWindow(hDaftarExp,FALSE); // milik server
 #endif
-    mkLab(2,"Pengecualian 1-game:",325,186,200); dlg.hKecuali=mkEdit(2,ST_KECUALI,cfg_read_any("kecuali-1game.txt"),325,206,300,192,true);
+    HWND hKecualiLab=mkLab(2,"Pengecualian 1-game:",325,186,200); dlg.hKecuali=mkEdit(2,ST_KECUALI,cfg_read_any("kecuali-1game.txt"),325,206,300,192,true);
     HWND hKecualiImp=mkBtn(2,ST_IMPEXP0+4,"Impor txt",325,406,145); HWND hKecualiExp=mkBtn(2,ST_IMPEXP0+5,"Ekspor txt",480,406,145);
 #if GM_IS_CLIENT
     EnableWindow(dlg.hKecuali,FALSE); EnableWindow(hKecualiImp,FALSE); EnableWindow(hKecualiExp,FALSE); // milik server
@@ -8328,7 +9581,7 @@ tab_reg(&dlg, 2, dlg.hMinimize);
     // dari PENGUMUMAN tab Panel Kiri, tidak kelihatan hubungannya.
     // Kosong = ikut PENGUMUMAN. Milik server; client lihat nilai
     // efektif dari server, kotak terkunci.
-    mkLab(2,"Isi teks berjalan:",325,148,110);
+    HWND hTickerTxtLab=mkLab(2,"Isi teks berjalan:",325,148,110);
 #if GM_IS_CLIENT
     dlg.hTickerTxt=mkEditU(2,ST_TICKERTXT,g_tickerText,440,144,185,24);
     EnableWindow(dlg.hTickerTxt,FALSE);
@@ -8422,8 +9675,11 @@ tab_reg(&dlg, 2, dlg.hMinimize);
     EnableWindow(dlg.hPcNama,FALSE); EnableWindow(hPcImp,FALSE); EnableWindow(hPcExp,FALSE); mkLab(5,"(mapping diatur dari server)",420,204,200); // v28 dulu right=640 kepotong
 #endif
     // Chat
+#if GM_IS_SERVER
     { std::string tg=cfg_read_exe("telegram.txt"); dlg.origEnc=cfg_line_n(tg,0).rfind("ENC1:",0)==0; dlg.origToken=scramble_dec(cfg_line_n(tg,0)); dlg.origChatId=scramble_dec(cfg_line_n(tg,1)); }
-    mkLab(6,"Token Telegram (bintang = tetap):",12,104,265); // v28 dipendekkan biar tidak kepotong dlg.hToken=mkEdit(6,ST_TOKEN,dlg.origToken.empty()?"":"********",280,100,320,24,false,true);
+#endif // v44: client tidak membaca telegram.txt (token hanya di server)
+    mkLab(6,"Token Telegram (bintang = tetap):",12,104,265); // v28 label dipendekkan
+    dlg.hToken=mkEdit(6,ST_TOKEN,dlg.origToken.empty()?"":"********",280,100,320,24,false,true); // v47: dulu baris ini ke-comment, kotak token tidak pernah dibuat
     mkLab(6,"Chat ID Telegram (bintang = tetap):",12,136,260); dlg.hChatId=mkEdit(6,ST_CHATID,dlg.origChatId.empty()?"":"********",280,132,200,24,false,true);
     mkLab(6,"Nama operator:",12,168,170); dlg.hOperator=mkEditU(6,ST_OPERATOR,cfg_first_line(cfg_read_exe("nama-operator.txt")),190,164,220,24);
     mkLab(6,"Interval panggilan (3-30 dtk):",12,200,220); {std::string v=cfg_first_line(cfg_read_exe("call-interval.txt")); if(v.empty())v="5"; dlg.hCallInt=mkEdit(6,ST_CALLINT,v,240,196,70,24);}
@@ -8512,6 +9768,27 @@ tab_reg(&dlg, 2, dlg.hMinimize);
     // v23: Tagihan diatur dari server saja, client tidak mengedit
     for(int i=0;i<dlg.tabN[7];i++) EnableWindow(dlg.tabCtl[7][i],FALSE);
     mkLab(7,"(diatur dari server)",430,40,195);
+#endif
+#if GM_IS_CLIENT
+    // v43 Umum client HANYA teks berjalan + Chat aktif.
+    // Kontrol umum global/server (bisa ditutup X, tutup
+    // sesudah main, minimize, daftar/kecuali 1-game, isi
+    // teks berjalan) dikeluarkan dari daftar tab Umum dan
+    // disembunyikan permanen di dialog client.
+    {
+        HWND sembunyi[] = {dlg.hClose, dlg.hCloseAfter, dlg.hMinimize,
+            hDaftarLab, dlg.hDaftarGame, hDaftarImp, hDaftarExp,
+            hKecualiLab, dlg.hKecuali, hKecualiImp, hKecualiExp,
+            hTickerTxtLab, dlg.hTickerTxt};
+        for (HWND sh : sembunyi) if (sh) ShowWindow(sh, SW_HIDE);
+        int w2 = 0;
+        for (int j = 0; j < dlg.tabN[2]; j++) {
+            HWND c = dlg.tabCtl[2][j]; bool buang = false;
+            for (HWND sh : sembunyi) if (c == sh) buang = true;
+            if (!buang) dlg.tabCtl[2][w2++] = c;
+        }
+        dlg.tabN[2] = w2;
+    }
 #endif
     // ----- tombol bawah: selalu kelihatan (tidak masuk tab) -----
     HWND hApply = CreateWindowA("BUTTON", "Terapkan",
@@ -8654,6 +9931,12 @@ tab_reg(&dlg, 2, dlg.hMinimize);
     if (dlg.hFontScaled) { DeleteObject(dlg.hFontScaled); dlg.hFontScaled = nullptr; }
     if (dlg.hListFont) { DeleteObject(dlg.hListFont); dlg.hListFont = nullptr; }
     EnableWindow(parent, TRUE);
+    // v38: owner tadi DISABLE selama dialog modal; tegaskan maximize
+    // sekali lagi sesudah owner aktif (jaring pengaman kalau
+    // ShowWindow pas dialog kebuka tidak nempel di mesin Ade).
+#if GM_IS_SERVER
+    if (g_maksimal && !IsZoomed(parent)) force_maximize(parent, "sesudah-pengaturan");
+#endif // v43 client: tutup dialog tidak memaksa maximize (milik server)
     SetForegroundWindow(parent);
     g_sdlg = nullptr;
     if (dlg.bgThumb) { delete dlg.bgThumb; dlg.bgThumb = nullptr; }
@@ -9511,7 +10794,7 @@ static void on_paint(HWND hwnd) {
 static void load_skin() {
     char path[MAX_PATH];
     snprintf(path, sizeof(path), "%s", data_path_read("skin.txt").c_str());
-    FILE* f = fopen(path, "r");
+    FILE* f = cfg_fopen_baca(path);
     if (!f) return;
     char buf[64];
     if (fgets(buf, sizeof(buf), f)) {
@@ -9521,12 +10804,15 @@ static void load_skin() {
     fclose(f);
 }
 static void save_skin() {
+    bool wl=cfg_is_locked(); if(wl) cfg_lock_apply(false,false); // v44
     char path[MAX_PATH];
     snprintf(path, sizeof(path), "%s", data_path_write("skin.txt").c_str());
     FILE* f = fopen(path, "w");
-    if (!f) return;
-    fprintf(f, "%s\n", g_skin ? "Terang" : "Gelap");
-    fclose(f);
+    if (f) {
+        fprintf(f, "%s\n", g_skin ? "Terang" : "Gelap");
+        fclose(f);
+    }
+    if(wl) cfg_lock_apply(true,false);
 }
 
 // ---------------- wndproc ----------------
@@ -11855,6 +13141,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             SendMessageA(hZoom, TBM_SETPAGESIZE, 0, 10);
             SendMessageA(hZoom, TBM_SETLINESIZE, 0, 5);
             // tombol Pengaturan (buka dialog pengaturan terpisah)
+            // v43: balik di client juga (isi terbatas 2 tab).
             hSet = CreateWindowA("BUTTON", "Pengaturan",
                 WS_VISIBLE | WS_CHILD | BS_OWNERDRAW, 1000, 600, 100, 20, hwnd, (HMENU)ID_SET, NULL, NULL);
             SendMessageA(hSet, WM_SETFONT, (WPARAM)bf, TRUE);
@@ -11931,7 +13218,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         refilter();
         SetTimer(hwnd, 1, 1000, NULL);
         SetTimer(hwnd, IDT_MONITOR, 3000, NULL); // v33: monitor 1-game + refresh antrean (3 dtk)
-        SetTimer(hwnd, IDT_TICKER, 100, NULL); // v33.7: gerak ticker (100 ms; dulu 50 ms — hemat CPU, langkah 4px biar kecepatan sama)
+        SetTimer(hwnd, IDT_TICKER, 200, NULL); // v53: ticker 200 ms langkah 8px, kecepatan sama, paint separuh
         apply_close_lock();
         load_bg_image();
         load_sidebar(); // panel kiri (qris.png / harga.txt / pengumuman.txt)
@@ -12006,8 +13293,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 #endif
         } else if (id == ID_SET) {
 #if GM_IS_CLIENT
-            // v33.22: Pengaturan client dikunci password server (kalau ada)
-            // + isinya terbatas (lihat settings_dialog).
+            // v43: Pengaturan client terbatas, dikunci password
+            // server kalau server memasang password.
             if (pw_prompt_client(hwnd) && settings_dialog(hwnd)) {
 #else
             // tombol Pengaturan: kalau password sudah diatur, minta dulu
@@ -12333,6 +13620,10 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         snprintf(g_minTrigger, sizeof(g_minTrigger), "instance-kedua");
         if (!IsIconic(hwnd)) log_window_event("restore");
         break;
+    case WM_APP + 44: // v40/v42 MAKSIMAL= dari server/cache, di UI thread
+        if (g_maksimal && !IsZoomed(hwnd)) force_maximize(hwnd, "dari-server");
+        else if (!g_maksimal) force_restore_normal(hwnd, "dari-server");
+        break;
 #if GM_IS_CLIENT
     case WM_APP + 42: // v8: hasil refresh latar siap, apply di UI thread
         client_refresh_apply((RefreshResult*)lParam);
@@ -12365,7 +13656,12 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             snprintf(g_minTrigger, sizeof(g_minTrigger), "user-restore");
         return DefWindowProcA(hwnd, msg, wParam, lParam);
     case WM_TIMER:
-        if (wParam == IDT_ANTIFLAP) {
+        if (wParam == IDT_MAXIMIZE) {
+            KillTimer(hwnd, IDT_MAXIMIZE);
+            // v38: jaring pengaman startup (shell/shortcut nShow atau
+            // program lain bisa me-restore sesaat sesudah buka).
+            if (g_maksimal && !IsZoomed(hwnd)) force_maximize(hwnd, "startup-timer");
+        } else if (wParam == IDT_ANTIFLAP) {
             KillTimer(hwnd, IDT_ANTIFLAP);
             if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
         } else if (wParam == 1) {
@@ -12397,7 +13693,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             // v33: geser ticker (marquee kanan-ke-kiri, periodik biar mulus:
             // offset dibungkus per (lebar teks + celah), jadi tidak ada lompatan)
             if (g_tickerOn && !g_tickerText.empty() && g_tickerW > 0) {
-                g_tickerOff += 4; // v33.7: 4px/100ms = kecepatan sama seperti 2px/50ms
+                g_tickerOff += 8; // v53: 8px/200ms = kecepatan sama
                 int period = g_tickerW + 60;
                 if (g_tickerOff >= period) g_tickerOff -= period;
                 RECT rc; GetClientRect(hwnd, &rc);
@@ -12464,8 +13760,17 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
     GetModuleFileNameA(NULL, g_exeDir, sizeof(g_exeDir));
     char* slash = strrchr(g_exeDir, '\\');
     if (slash) *slash = 0;
+    // v53 audit v52: TIDAK ada unlock startup (dulu jalan sebelum
+    // cek single-instance: instance kedua membuka semua kunci +
+    // dekripsi telegram lalu keluar tanpa relock). Semua bacaan
+    // file terkunci lewat cfg_fopen_baca / ReadTextFileW chat.
     data_migrate_files(); // v33.45: pindahkan config/data lama ke Data\ sebelum dibaca (server + client)
+    cfg_pulih_terbaik(); // v50: sekali saja (marker), kunci hilang saja
     load_tampilan();
+    // v54 B5: maksimal_sinkron_disk TIDAK di sini lagi (dulu
+    // sebelum mutex single-instance: instance kedua bisa
+    // memicu unlock/relock maksimal lalu keluar). Dipindah
+    // ke sesudah cek mutex di bawah.
     update_display_title(); // v33.45: judul tampil + versi (FindWindow + CreateWindow pakai ini)
     // v33.44: single-instance — satu Server / satu Client saja. Instance kedua
     // membawa jendela yang sudah jalan ke depan lalu keluar; Server + Client
@@ -12494,6 +13799,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
             if (hOld) {
                 PostMessageA(hOld, WM_APP + 41, 0, 0); // v4: log pemicu=instance-kedua di proses lama
                 if (IsIconic(hOld)) ShowWindow(hOld, SW_RESTORE);
+                if (g_maksimal && !IsZoomed(hOld)) force_maximize(hOld, "instance-kedua"); // v38
                 SetForegroundWindow(hOld);
             }
             if (hMutex) CloseHandle(hMutex);
@@ -12503,6 +13809,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
         // Mutex NULL (gagal buat, mis. Global tanpa hak) = fail-open.
         // Handle sengaja tidak di-close (dipegang selama proses hidup).
     }
+    maksimal_sinkron_disk("startup"); // v54 B5: sesudah mutex, instance kedua sudah keluar di atas
     // v30: kunci DB (dipakai semua thread) + WinSock (dipakai server dan client).
     // Kalau WSAStartup gagal, jaringan tidak jalan tapi menu tetap jalan:
     // socket() di server_start_listener / net_connect_timeout langsung gagal,
@@ -12575,7 +13882,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
     // bikin paint lambat diperbaiki terpisah (refresh jaringan +
     // laporan PLAYED pindah ke thread latar).
     HWND hwnd = CreateWindowExA(0, "GameMenuJinkNet3", g_displayTitle.c_str(),
-        WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_VSCROLL | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
+        WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_VSCROLL | WS_CLIPCHILDREN | WS_CLIPSIBLINGS | (g_maksimal ? WS_MAXIMIZE : 0),
         CW_USEDEFAULT, CW_USEDEFAULT, 1120, 680, NULL, NULL, hInst, NULL);
     // v33.3: pasang icon besar + kecil eksplisit (title bar + taskbar/Alt-Tab)
     // v33.5: logo.ico (kalau ada) menggantikan icon embedded.
@@ -12583,11 +13890,26 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmd, int nShow) {
     SendMessageA(hwnd, WM_SETICON, ICON_SMALL, (LPARAM)(hLogoSmall ? hLogoSmall : hEmbIcon));
     update_ctl_brushes(); // v33.3: brush kontrol ikut skin
     apply_window_dark_mode(hwnd); // v33.3: title bar + scrollbar gelap ikut skin
-    ShowWindow(hwnd, g_maksimal ? SW_MAXIMIZE : nShow); // 24 Nov 10:49: buka langsung maximize (bisa diubah lewat maksimal= di tampilan.txt)
+    ShowWindow(hwnd, g_maksimal ? SW_SHOWMAXIMIZED : nShow); // v37 WS_MAXIMIZE + SHOWMAXIMIZED
+    if (g_maksimal) force_maximize(hwnd, "startup"); // v38 paksa+verifikasi+log
     UpdateWindow(hwnd);
+    if (g_maksimal) SetTimer(hwnd, IDT_MAXIMIZE, 600, NULL); // v38 cek ulang 600ms
+    { char buf[256];
+      snprintf(buf, sizeof(buf), "versi=%s maksimal=%d zoomed=%d judul=%s",
+               GM_VERSION, g_maksimal, IsZoomed(hwnd) ? 1 : 0, g_displayTitle.c_str());
+      log_launch("START", buf, 0); }
     /* GABUNGAN: nyalakan modul chat (server: poll Telegram + HTTP inbox
      * 18900 + /utang; client: tombol chat + jendela chat + Panggil
      * Operator + pop-up /semua), persis program chat lama. */
+#if GM_IS_CLIENT
+    // v44: config client (Data\ + sebelah exe: tampilan, proteksi,
+    // kata-blokir, skin, server/nama-pc, chat-onoff, dll) dikunci
+    // otomatis tiap client start seperti Kunci File server
+    // (hidden+system+readonly+NTFS deny; cache hidden saja).
+    // Program tetap baca normal; simpan sendiri unlock/relock.
+    // Backup config sekali saat pertama kali terkunci.
+    cfg_lock_apply(true, !cfg_is_locked());
+#endif
     ChatGabungStart(hInst, GM_IS_SERVER ? 1 : 0);
     MSG m;
     while (GetMessageA(&m, NULL, 0, 0)) {
