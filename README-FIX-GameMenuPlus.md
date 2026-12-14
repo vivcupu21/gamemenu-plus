@@ -32,8 +32,8 @@ dan perilaku persis yang lama; folder lama tidak diubah, hanya disalin.
 ## Cara pasang
 
 - Server: extract di mana saja, `Pasang-GameMenuPlus-Server.bat` Run as
-  administrator → terpasang di **`C:\GameMenuPlus`**, menyalin config chat
-  lama (`C:\Chat-JinkNet`) dan folder Data (`D:\Game Menu Server\Data`)
+  administrator → terpasang di **`F:\GameMenuPlus`**, menyalin config chat
+  lama (`F:\Aoo\Chat-JinkNet`) dan folder Data (`D:\Game Menu Server\Data`)
   hanya bila tujuan belum ada, tidak menimpa, tidak menghapus yang lama.
   `utang-path.txt` salinan yang masih menunjuk D: ditulis ulang jadi
   `Data\utang.txt`.
@@ -44,7 +44,7 @@ dan perilaku persis yang lama; folder lama tidak diubah, hanya disalin.
 - Folder client berisi exe client, bat matikan, `Data`, `nama-pc.txt`,
   `server.txt`, `nama-operator.txt`, `chat-onoff.txt`, dan `telegram.txt`
   yang disalin langsung dari folder server (bukan lewat chat).
-- Update versi: cukup ganti exe-nya saja (server ke `C:\GameMenuPlus`,
+- Update versi: cukup ganti exe-nya saja (server ke `F:\GameMenuPlus`,
   client timpa di folder client). Data/config jangan dihapus.
 - Folder lama baru boleh dihapus sesudah gabungan terbukti jalan.
 
@@ -192,7 +192,7 @@ gabungan (exe lama ikut kedip), bukan config (tampilan.txt bersih).
 
 ## Cara tes + baca log PAINT
 
-1. Ganti dua exe saja (server `C:\GameMenuPlus`, client folder client),
+1. Ganti dua exe saja (server `F:\GameMenuPlus`, client folder client),
    Data/config jangan dihapus. Scaling biarkan apa adanya.
 2. Klik bolak-balik taskbar GameMenu ↔ folder lain + minimize/buka lagi
    beberapa kali, **langsung di monitor client** (video lewat remote
@@ -638,8 +638,8 @@ di bawah, petunjuk `Detail: /utang <nama>`. `/utang semua` dan
   terverifikasi di kedua exe. Belum dites live.
 
 ## v29 — form akun tab Database dobel Kelola Akun (14 Des 2026 01:39-01:40 WIB)
-- Screenshot Ade: dialog Kelola Akun Pelanggan (nama pelanggan/
-  nama pelanggan lain) sama persis form akun di Pengaturan tab
+- Screenshot Ade: dialog Kelola Akun Pelanggan (AZRIL/KAFA/IPAN/
+  ADMIN/LOLO/DEA/KIKI) sama persis form akun di Pengaturan tab
   Database, "ini bukannya sama". Koreksi Ade: "yang di
   Pengaturan yang dihapus" — akun tetap di dialog Kelola Akun
   saja, dialog itu JANGAN dihapus.
@@ -848,3 +848,475 @@ di bawah, petunjuk `Detail: /utang <nama>`. `/utang semua` dan
   PlainMayShow/HasServerArg), strip, build wajib
   build/gamemenu-v11.res, manifest PerMonitorV2 ada di
   kedua exe. Belum dites live di warnet.
+
+## v36 (14 Des 2026 02:36 WIB) hapus barang permanen
+Jus sudah dihapus+Simpan+Muat Ulang v35 masih ada di client.
+Akar: gabungan semua salinan lama menghidupkan nama basi.
+Fix: kotak lambang otoritatif, tombstone barang-hapus.txt
+ditolak semua jalur baca, tulis paksa+verifikasi dua salinan
+tagihan/barang, client refresh retry+peringatan gagal,
+HELLO VER=36. Paket paket-plus-v36.
+
+## v37 maximize tab Tampilan + langsung berlaku (14 Des 2026 02:46 WIB)
+- Ade cari menu PC nyala langsung maximize di tab Tampilan tidak
+  ada (checkbox lama di tab Panel Kiri), lalu maximize kok tidak
+  fungsi. Basis v35 yang terkonfirmasi bisa, v36 tidak dipakai
+  (source v36 disimpan src-plus-v36/).
+- Checkbox "Buka maximize (PC nyala langsung maximize)" pindah
+  Panel Kiri -> tab Tampilan y312. set_apply: berubah = langsung
+  ShowWindow SW_MAXIMIZE/SW_RESTORE pas Terapkan/Simpan, Batal
+  balikin. Startup CreateWindow WS_MAXIMIZE + SW_SHOWMAXIMIZED +
+  cek IsZoomed, instance kedua ikut maximize. maksimal= di
+  Data\tampilan.txt tetap sama.
+- Paket paket-plus-v37/ -> GameMenuPlus-v37.zip.
+
+## v38 maximize paksa + judul versi exe (14 Des 2026 03:02 WIB)
+- Ade pasang v37 maximize masih tidak bisa, judul keluar
+  [v33.57]. Akar judul: suffix hardcoded [v33.57] di exe semua
+  versi Plus, bukan config; exe lama/baru tidak terbedakan
+  (screenshot checkbox Panel Kiri "butuh restart" membuktikan
+  saat itu exe lama yang jalan). v38 GM_VERSION=v38, suffix
+  versi lama di judul= config dibuang, judul tampil [v38].
+- Akar maximize v37: set_apply hanya ShowWindow kalau nilai
+  checkbox berubah (mk != g_maksimal); maksimal= sudah 1 +
+  jendela normal = centang+Simpan diam. ShowWindow sekali
+  tanpa verifikasi, owner disable selama dialog modal, dan
+  save_tampilan cuma menulis Data\ (salinan exeDir basi
+  maksimal=0 bisa menang kalau Data\ hilang).
+- Fix: force_maximize() dari keadaan jendela asli IsZoomed,
+  berurutan ShowWindow SW_MAXIMIZE -> SC_MAXIMIZE ->
+  SetWindowPos sebesar rcWork monitor (fisik, scaling 125%
+  client 1366x768), log JENDELA maximize why/zoomed/rect/work.
+  Dipakai set_apply, set_cancel, sesudah dialog Pengaturan
+  tutup (owner enable lagi), startup WinMain + timer 600ms
+  IDT_MAXIMIZE, instance kedua. Log START versi/maksimal/
+  zoomed/judul. save_tampilan CopyFile samakan salinan
+  sebelah exe.
+- Source sebelum edit src-plus-v37/, paket paket-plus-v38/
+  -> GameMenuPlus-v38.zip. Compile MinGW bersih server+client
+  (warning lama PlainMayShow/HasServerArg), strip, build
+  wajib build/gamemenu-v11.res, manifest PerMonitorV2 ada di
+  kedua exe, string [v38] terverifikasi, [v33.57] nol.
+  Belum dites live di warnet.
+
+## v39 Simpan tampilan wajib tertulis + terverifikasi (14 Des 2026 03:11 WIB)
+- Ade centang Buka maximize sudah kesimpen dari tadi
+  (screenshot v38 tab Tampilan), tapi log START
+  maksimal=0 zoomed=0. Akar: save_tampilan lama
+  fopen("w") gagal = return diam-diam, CopyFile salinan
+  sebelah exe gagal = diam, g_saveFail tidak pernah diisi
+  jalur ini, jadi dialog Pengaturan tutup seolah
+  tersimpan padahal maksimal= di disk tetap 0 (file
+  readonly / sisa Kunci File icacls deny / salinan basi).
+- Fix: save_tampilan() bool, isi dibangun sekali,
+  ditulis paksa ke DUA salinan tampilan.txt (Data\ +
+  sebelah exe) sendiri-sendiri, atribut readonly
+  dibersihkan dulu, sesudah tulis dibaca ulang
+  dua-duanya (tampilan_maksimal_di_file) dan maksimal=
+  wajib sama dengan checkbox. Gagal salah satu =
+  g_saveFail diisi tampilan.txt, ST_SAVE tampil pesan
+  "Gagal menulis file: tampilan.txt" + dialog tetap
+  terbuka. Hasil dicatat GameMenu.log baris SIMPAN
+  (dua salinan ok / salinan=.. GAGAL path=..).
+  GM_VERSION v39, judul [v39].
+- Catatan tes: maximize per PC, centang+Simpan harus di
+  client yang mau maximize (simpan di server tidak
+  mengubah client).
+- Source sebelum edit src-plus-v38/, paket
+  paket-plus-v39/ -> GameMenuPlus-v39.zip. Compile MinGW
+  bersih server+client (warning lama PlainMayShow/
+  HasServerArg), strip, build wajib
+  build/gamemenu-v11.res, manifest PerMonitorV2 ada di
+  kedua exe, string [v39]/dua salinan ok terverifikasi,
+  v38 nol. Belum dites live di warnet.
+
+## v40 maximize ikut server + checkbox disk-truth (14 Des 2026 03:20-03:21 WIB)
+- Bukti Ade: di server kebuka langsung maximize, client
+  tidak; checkbox "sudah kecentang dari tadi" tapi log
+  client START maksimal=0 tanpa baris SIMPAN. Akar:
+  (1) maksimal= config PER-PC (tampilan.txt folder exe
+  masing-masing), centang+Simpan di server cuma menulis
+  disk server; setting global lain (CLOSEAFTER/MINIMIZE/
+  CANCLOSE) dikirim token HELLO, maksimal tidak.
+  (2) Checkbox tampil dari memori g_maksimal (default 1);
+  Terapkan mengubah memori tanpa menulis file, jadi
+  kecentang padahal disk 0, restart balik normal.
+  (3) Dua salinan bisa beda, load_tampilan cuma baca
+  Data\ dulu, salinan basi maksimal=0 menang.
+- Fix: server HELLO tambah token MAKSIMAL=%d; client
+  terima MAKSIMAL=1 -> g_maksimal=1, maksimal_tulis_disk
+  (1,"dari-server") ke dua salinan client, PostMessage
+  WM_APP+44 force_maximize di UI thread. MAKSIMAL=0
+  server tidak memaksa client 0 (centang lokal per-PC
+  tetap). server-cache.txt ikut maksimal=, server mati
+  cache 1 tetap maximize + tulis disk.
+- maksimal_tulis_disk(): tulis hanya baris maksimal= ke
+  dua salinan (isi lain utuh, salinan belum ada meniru
+  satunya), verifikasi baca ulang dua-duanya, log SIMPAN
+  maksimal=.. why dua salinan ok/GAGAL, gagal g_saveFail,
+  file Kunci File dibuka sementara lalu dikunci lagi.
+  Dipakai set_apply (Terapkan+Simpan langsung maximize +
+  tertulis), set_cancel (snapshot ditulis balik).
+- maksimal_baca_disk() OR dua salinan, load_tampilan
+  merge OR; maksimal_sinkron_disk() di startup WinMain
+  (sebelum jendela dibuat) + buka Pengaturan (sebelum
+  snapshot/checkbox): memori dari disk, dua salinan
+  disamakan tertulis. Kecentang wajib maksimal=1 disk.
+  GM_VERSION v40.
+- Source sebelum edit src-plus-v39/, paket
+  paket-plus-v40/ -> GameMenuPlus-v40.zip. Compile MinGW
+  bersih server+client (warning lama PlainMayShow/
+  HasServerArg di ChatGabung.c), strip, build wajib
+  build/gamemenu-v11.res, manifest PerMonitorV2 ada di
+  kedua exe, string MAKSIMAL=/[v40] terverifikasi, [v39]
+  nol. Belum dites live di warnet.
+
+## v41 Pengaturan client dihapus, maximize tetap ikut server (14 Des 2026 03:31-03:32 WIB)
+- Perintah Ade: "ya apus buat kaya kemarin aja" (Pengaturan
+  di client tidak ada gunanya, isinya punya server) +
+  "maximize jangan dihilangin lagi. Pengaturan client
+  dihapus tapi maximize client ngikut server wajib tetap
+  jalan."
+- Client: tombol Pengaturan bar bawah tidak dibuat lagi
+  (hSet khusus GM_IS_SERVER), layout_bottom_bar client
+  Tagihan/Antrean PC/Statistik geser kanan tanpa celah,
+  settings_dialog client langsung return false, handler
+  ID_SET client tidak membuka apa-apa, pw_prompt_client
+  dimatikan (#if 0). Server Pengaturan tetap lengkap.
+- Maximize TIDAK disentuh: token MAKSIMAL= HELLO v40,
+  client MAKSIMAL=1 -> force_maximize + maksimal=1 dua
+  salinan disk client, startup langsung maximize.
+  GM_VERSION v41.
+- Source sebelum edit src-plus-v40/, paket
+  paket-plus-v41/ -> GameMenuPlus-v41.zip. Compile MinGW
+  bersih server+client (warning lama PlainMayShow/
+  HasServerArg di ChatGabung.c), strip, build wajib
+  build/gamemenu-v11.res, manifest PerMonitorV2 ada di
+  kedua exe, string MAKSIMAL=/[v41] terverifikasi, [v40]
+  nol. Belum dites live di warnet.
+
+## v42 MAKSIMAL dua arah: lepas centang server membalikkan client (14 Des 2026)
+- Lubang v40/v41: client hanya bereaksi MAKSIMAL=1 dari
+  server (maximize + maksimal=1 dua salinan disk client);
+  MAKSIMAL=0 diabaikan karena dulu matiin maximize per-PC
+  lewat Pengaturan client. Pengaturan client dihapus v41,
+  jadi client yang sudah maximize tidak bisa dibalikin
+  normal dari mana pun kecuali edit tampilan.txt manual --
+  melanggar "maximize diatur dari server saja".
+- Fix client saja (server perilaku sama, cuma GM_VERSION
+  v42): maksimal_dari_server(mk, why) simetris buat HELLO
+  ("dari-server") + server-cache ("cache-server"). Nilai
+  berubah (transisi g_maksimal) -> g_maksimal=mk,
+  maksimal_tulis_disk(mk) dua salinan terverifikasi (log
+  SIMPAN maksimal=mk why dua salinan ok/GAGAL),
+  PostMessage WM_APP+44. Nilai sama tapi disk beda/belum
+  lengkap -> tulis disk saja. Nilai sama + disk sama ->
+  diam total: HELLO/refresh berkala tidak kedip, tidak
+  melawan maximize/restore manual user. Token MAKSIMAL
+  tidak ada (server lama) -> nilai disk lokal tetap.
+- Handler WM_APP+44 simetris: g_maksimal=1 -> force_maximize
+  (persis v41), g_maksimal=0 -> force_restore_normal baru:
+  zoomed SW_RESTORE ke ukuran normal; minimize-dari-maximize
+  tidak pop-up (cabut WPF_RESTORETOMAXIMIZED, tetap minimize,
+  restore manual berikutnya mendarat normal); rect sebesar
+  area kerja tanpa status zoomed (sisa fallback SetWindowPos
+  v38) dikecilkan 1120x680 tengah. Sudah normal = diam,
+  tanpa log. Aksi tercatat log JENDELA restore-normal
+  why zoomed/iconic/rect/work.
+- Startup client sebelum server nyambung tetap nilai disk
+  (maksimal_sinkron_disk), sesudah HELLO ikut server; timer
+  startup 600ms cek g_maksimal terkini jadi tidak maximize
+  ulang sesudah MAKSIMAL=0. Server mati: cache maksimal=
+  dua arah (cache 0 juga membalikkan). Pengaturan client
+  tetap tidak ada. GM_VERSION v42, judul [v42] dua exe.
+- Source sebelum edit src-plus-v41/, paket
+  paket-plus-v42/ -> GameMenuPlus-v42.zip. Compile MinGW
+  bersih server+client (warning lama PlainMayShow/
+  HasServerArg di ChatGabung.c), strip, build wajib
+  build/gamemenu-v11.res, manifest PerMonitorV2 ada di
+  kedua exe, string [v42]/MAKSIMAL/restore-normal
+  terverifikasi, [v41] nol, string persis "Pengaturan"
+  nol di exe client. Belum dites live di warnet.
+
+## v43 Pengaturan client balik TERBATAS kayak kemarin (14 Des 2026)
+- Koreksi Ade 14 Des 03:55 WIB: "kemren pengaturan di client
+  ada tapi terbatas", "sekarang lu ilngin total?" -- v41/v42
+  SALAH menghapus Pengaturan client total. Maksud Ade sejak
+  03:31 ("ya apus buat kaya kemarin aja", "cuma ada beberapa"):
+  hapus pengaturan SERVER dari client, balikin Pengaturan
+  client terbatas kayak v13/v33.22.
+- Client: tombol Pengaturan bar bawah balik (layout v40:
+  Tagihan/Antrean PC/Statistik/Pengaturan), dibuka lewat
+  pw_prompt_client (password server kalau ada). Dialog client
+  HANYA 2 tab: Tampilan + Umum. Tab Panel Kiri/Proteksi/
+  Database/Jaringan/Chat/Tagihan tidak ada di tab control
+  client, tidak bisa diakses. Server tetap 8 tab persis v42.
+- Tab Tampilan client: kontrol lokal PC itu (zoom/lebar/
+  tinggi/skin/background/judul/gambar latar). Checkbox "Buka
+  maximize" TETAP KELIHATAN tapi disabled, label "Buka
+  maximize (diatur dari server)"; maximize client diatur
+  server saja, MAKSIMAL= dua arah v42 tidak disentuh.
+- Tab Umum client: HANYA "Tampilkan teks berjalan" + "Chat
+  aktif (ON/OFF chat)" + catatan chat, rapi di atas. Kontrol
+  global/server (bisa ditutup X, tutup sesudah main,
+  minimize, daftar/kecuali 1-game, isi teks berjalan)
+  dikeluarkan dari tab Umum client + disembunyikan. Chat
+  aktif satu kontrol: client di Umum, server tetap tab Chat.
+- Audit ikut simpan client (guard GM_IS_SERVER/client):
+  set_apply client tidak membaca proteksi/umum global/panel
+  kiri/maximal dari kontrol tersembunyi; set_save_extra
+  client berhenti sesudah judul (tidak menulis harga/
+  pengumuman/teks-berjalan, daftar/kecuali, kata-blokir/
+  proteksi, kategori, server.txt/port/inbox/nama-pc/
+  pc-nama, telegram token+Chat ID, operator, call-interval,
+  tagihan/lambang, barang, utang-path, covers-path, dan
+  tidak remove nama-pc.txt); set_validate client skip
+  (token/redirect/port server); ST_SAVE client tidak
+  prot_save_active; handler tombol tab server dimatikan di
+  client; set_cancel client tidak menulis maksimal=/tidak
+  force-restore jendela, tidak db_reopen/prot_load, tidak
+  menimpa jaringan/database/isi panel+ticker dari server,
+  g_maksimal dipertahankan melewati load_tampilan; buka
+  dialog client tidak maksimal_sinkron_disk; tutup dialog
+  client tidak force_maximize. Simpan client hanya config
+  lokal yang ditampilkan: tampilan.txt lokal (maksimal=
+  nilai server yang tidak diubah dialog), skin, ticker,
+  chat-onoff.txt.
+- GM_VERSION v43, judul [v43] dua exe, [v42] nol, string
+  "Pengaturan" ada lagi di exe client, label maximize
+  "(diatur dari server)" ada di client. Source sebelum edit
+  src-plus-v42/, paket paket-plus-v43/ ->
+  GameMenuPlus-v43.zip. Compile MinGW bersih server+client
+  (warning lama PlainMayShow/HasServerArg), strip, build
+  wajib build/gamemenu-v11.res, manifest PerMonitorV2 ada.
+  Belum dites live di warnet.
+
+## v43 miscall ring tidak kehapus (14 Des 2026 04:04 WIB)
+- Screenshot Ade: 8x [PC-10] MINTA PANGGILAN menumpuk tidak
+  kehapus sesudah panggilan selesai.
+- Akar: id ring cuma di memori g_ringMsgIds; program ditutup /
+  exe diganti / restart di tengah panggilan = id hilang, CALLEND
+  tidak pernah jalan, ring nyangkut selamanya. Hapus gagal juga
+  dibuang diam-diam (g_ringMsgCount=0), token kosong membuang id.
+- Fix ChatGabung.c: id ring ditulis ke ring-ids.txt sebelah exe
+  tiap ring terkirim (RingIdsSave); worker start menghapus sisa
+  ring yatim sesi lalu (RingCleanupLeftover); CALLEND retry hapus
+  3x per id (RingDeleteAll), yang tetap gagal disimpan lagi ke
+  file untuk dicoba start berikutnya; token kosong tidak lagi
+  membuang id. Log: PANGGILAN akhir (callend/start) + ring yatim.
+- Digabung ke v43 yang sama (Pengaturan client balik terbatas),
+  build ulang server+client bersih, strip, gamemenu-v11.res,
+  manifest PerMonitorV2, string ring-ids.txt + [v43] terverifikasi.
+  Belum dites live di warnet.
+
+## v44 — token Telegram hanya di server + kunci config client (14 Des 2026)
+- Client tidak perlu/tidak membaca telegram.txt; chat + Panggil Operator client lewat server (GET /kirim port 18900), server kirim/hapus ring pakai tokennya. Hapus telegram.txt sisa di folder client manual; jangan hapus di server. Pasang exe server dulu baru client.
+- Config client (Data + sebelah exe) dikunci otomatis tiap client start seperti Kunci File server (hidden+system+readonly+NTFS deny); games_cache/server-cache hidden+system saja. Program baca/tulis normal (simpan unlock/relock). Backup sekali Data\backup-config.
+- Selain dua hal itu sama persis v43. Belum dites live di warnet.
+
+## v45 — backup-config ikut dikunci (14 Des 2026)
+- Ade: backup di Data\backup-config bisa diedit lalu ditimpa ke file asli, gimana nguncinya. Dulu cfg_lock_apply mengunci file config saja, folder backup tidak disentuh.
+- Fix GameMenuChat.cpp saja (ChatGabung.c tidak berubah): cfg_backup_lock_apply() rekursif seluruh isi backup-config hidden+system+readonly + icacls deny (W,D) /T /C; Buka Kunci remove:d /T + atribut normal. Dipanggil di akhir cfg_lock_apply(lock) jadi Kunci File server + kunci otomatis client + relock sesudah Simpan semua ikut. Sebelum bikin backup baru kunci backup dibuka sebentar lalu dikunci lagi, jadi backup baru tetap kebuat walau backup lama terkunci. Reparse point dilewati.
+- Server sudah terkunci dari v44: klik Kunci File sekali lagi sesudah ganti exe biar backup lama ikut terkunci. Client otomatis pas start.
+- Selain itu sama persis v44. GM_VERSION v45. Build MinGW bersih server+client, strip, gamemenu-v11.res. Belum dites live di warnet.
+
+## v46 — password sudah diatur tidak minta atur lagi (14 Des 2026)
+- Gejala Ade: status "Password: sudah diatur", File config
+  TERKUNCI, klik Kunci File muncul "Atur password Pengaturan
+  dulu sebelum kunci file".
+- Akar: pw_has/pw_check hanya membaca satu salinan
+  password.txt (Data\ dulu); salinan kosong/tidak terbaca
+  menutupi hash di sebelah exe, dan handler Kunci/Buka
+  sama-sama menolak saat !pw_has() sehingga Buka Kunci ikut
+  terblokir.
+- Fix: baca dua salinan (Data\ + sebelah exe), baris hash
+  pertama tidak kosong; file ada ukuran>0 tapi tidak terbaca
+  tetap dianggap sudah diatur; pesan atur password hanya
+  untuk Kunci File. Yang lain sama persis v45.
+- Pasang ganti dua exe server dulu baru client, Data/config
+  jangan dihapus. Belum dites live di warnet.
+
+## v47 — /utang server mati sesudah kunci/buka/simpan (14 Des 2026 21:38 WIB)
+- Gejala Ade: /utang 21:38 tidak dibalas sesudah server diganti
+  v44-v46 + Kunci/Buka Kunci; client belum diganti, akar di server.
+- Akar: cfg_lock_apply(false) menulis decrypt telegram.txt SEBELUM
+  deny/readonly dicabut (gagal diam-diam, file nyangkut ENC1);
+  relock saat readonly+deny juga gagal tulis ENC1 diam-diam;
+  Simpan Pengaturan menimpa telegram.txt dengan nilai dialog walau
+  kosong/invalid (origToken kosong kalau file tidak terbaca saat
+  dialog dibuka; kotak hToken malah ke-comment sejak v28, tidak
+  pernah dibuat) -> token server kosong/invalid -> poll mati.
+- Fix minimal: unlock cabut deny/atribut dulu baru decrypt;
+  lock cabut deny/atribut telegram dulu, tulis ENC1, verifikasi
+  readback decode sama, gagal = telegram tidak dikunci + plain
+  ditulis balik; guard Simpan tidak menimpa token/chatid valid
+  di disk dengan kosong/invalid (hapus hanya checkbox Hapus);
+  hToken mkEdit dibetulkan; ReadConfig server fallback
+  Data\telegram.txt kalau sebelah exe kosong/invalid + log.
+- Edit poster/unlock dari tugas v47 yang dibatalkan Ade dibuang,
+  baseline v46. GM_VERSION v47. Build MinGW bersih server+client
+  (warning lama PlainMayShow/SaveSharedLastPc/HasServerArg),
+  strip, gamemenu-v11.res, string [v47]/kirim/fallback ada,
+  [v46] nol. Belum dites live di warnet.
+- Pasang: matikan server lama, ganti exe server dulu, jalanin,
+  /utang. Kalau token server sudah terlanjur kosong: copy
+  telegram.txt folder client (belum dihapus) ke F:\GameMenuPlus,
+  restart server.
+
+## v48 — daftar game tinggal 9 Roblox, database lama dipulihkan (14 Des 2026 21:47 WIB)
+- Gejala Ade: /utang bener di v47 tapi daftar game server tinggal
+  9 Roblox, 27 game lama + cover ilang.
+- Akar: db_path= tampilan.txt ketimpa kosong dari salinan basi
+  (Data\ vs exe) sesudah siklus Kunci/Simpan v44-v47; load_tampilan
+  cuma baca satu salinan, database baru di sebelah exe ke-seed
+  9 Roblox persis screenshot.
+- Fix minimal GameMenuChat.cpp saja: db_path= kosong tidak
+  menutupi salinan satunya; db_open server kalau DB kosong/cuma
+  seed Roblox <=9 mencari games.db lama terbanyak >9 dari
+  db_path= backup-config + folder Database/Data/exe +
+  D:\Game Menu Server\Database/Data + F:\GameMenu-v29-lengkap\
+  Database + F:\GameMenuPlus, membuka itu, save_tampilan
+  menyimpan db_path= balik, log DB-PULIH. covers_dir baca dua
+  salinan covers-path.txt. DB sah >9 tidak disentuh.
+- GM_VERSION v48, yang lain sama persis v47. Paket
+  paket-plus-v48/ -> GameMenuPlus-v48.zip. Build gamemenu-v11.res,
+  string [v48]/DB-PULIH ada, [v47] nol. Belum dites live.
+- Pasang: ganti exe server dulu, Data/config jangan dihapus,
+  cek judul [v48], game balik 27, /utang tetap dibalas.
+
+## v49 — poster sebagian ilang + pengaturan berubah semua (14 Des 2026 21:52 WIB)
+- Gejala Ade v48: 27 game balik, poster Euro Truck/Free Fire/
+  Kill-Game/Left 4 Dead/LostSaga/Mobile Legend/NFS/Perbaiki
+  Waktu/Point Blank BTG+Redemption/YTDownloader ilang, yang
+  lain tampil; pengaturan berubah semua. Target Ade: balik
+  perilaku v43 yang enak + hanya perbaikan token server saja
+  (v44), kunci backup (v45), password (v46), /utang (v47),
+  database pulih (v48).
+- Akar poster: load_covers/server_send_cover cuma cari satu
+  folder covers_dir() nama persis database. File ada di folder
+  lain (F:\GameMenuPlus\covers, F:\GameMenuClient\covers_cache,
+  D:\Game Menu Server\covers/Database\covers) atau nama beda
+  dikit = dianggap hilang.
+- Akar pengaturan: config dibaca salinan Data\ dulu saja
+  (data_path_read cek ada, bukan isi), salinan basi/kosong
+  menutupi salinan bagus, Simpan menimpa dua salinan.
+- Fix GameMenuChat.cpp saja, ChatGabung.c tidak berubah:
+  cover_dirs/scan/find semua folder dikenal + variasi
+  ekstensi/nama/normalisasi/awalan terpanjang;
+  cfg_pulih_terbaik() sebelum load_tampilan gabung tampilan
+  per kunci dari salinan skor tertinggi (backup-config semua
+  tanggal/Data/exe/F:\GameMenuPlus/D:\Game Menu Server),
+  file teks lain pulih hanya kalau sekarang kosong, config
+  bagus tidak ditimpa, log CFG-PULIH, kunci buka-kunci lagi.
+- GM_VERSION v49. Paket paket-plus-v49/ -> GameMenuPlus-v49.zip.
+  Build gamemenu-v11.res. Belum dites live.
+- Pasang: ganti exe server dulu, Data/config jangan dihapus,
+  cek [v49], poster semua, pengaturan lama balik, /utang.
+
+## v50 — audit cfg_pulih v49 (14 Des 2026)
+- Audit v49: cfg_pulih jalan tiap start tanpa marker, skor
+  salinan tanpa recency bisa menimpa config bagus dengan
+  backup basi + menghidupkan nilai sengaja dikosongkan tiap
+  restart, unlock/relock+decrypt telegram tiap boot, client
+  ikut baca folder server, poster awalan-terpanjang bisa
+  salah pasang.
+- Fix GameMenuChat.cpp saja, ChatGabung.c tidak berubah:
+  cfg_pulih sekali saja marker Data\cfg-pulih-v50.txt
+  (sudah ada = balik tanpa sentuh apa-apa); tampilan ada =
+  gabung kunci HILANG saja ditambah di akhir, isi sekarang
+  persis termasuk kunci kosong sengaja, tampilan hilang
+  total baru pulih utuh; sumber urut mtime terbaru (tampilan
+  per kunci + file teks), file teks hanya kalau sekarang
+  kosong; unlock hanya kalau ada tulisan; client lewati
+  folder server di cfg_sumber + cover_dirs; cover_find nama
+  persis semua folder dulu, awalan terdekat (selisih panjang
+  terkecil).
+- GM_VERSION v50. Source sebelum edit src-plus-v49/. Paket
+  paket-plus-v50/ -> GameMenuPlus-v50.zip. Build
+  gamemenu-v11.res, strip. Verifikasi: string [v50] +
+  cfg-pulih-v50 di dua exe, [v49] nol, exe client tidak
+  mengandung folder server. Belum dites live.
+- Pasang: ganti dua exe server dulu, Data/config jangan
+  dihapus, cek [v50], restart dua kali pengaturan tidak
+  berubah sendiri, /utang tetap dibalas.
+
+## v51 password Pengaturan cocok salinan mana pun (14 Des 2026)
+- Gejala Ade: password pertama bener, sekarang "Password
+  salah", tidak pernah diganti.
+- Akar: pw_read_hash mengambil hash pertama tidak kosong
+  (Data\ dulu); salinan Data basi/beda dari siklus
+  kunci/backup/pulih menutupi hash asli di sebelah exe.
+- Fix GameMenuChat.cpp saja, ChatGabung.c tidak berubah:
+  pw_hashes membaca Data + sebelah exe, dua-duanya diterima;
+  backup-config semua tanggal + folder lama server hanya
+  dipakai kalau Data+exe dua-duanya tidak terbaca, supaya
+  password yang sengaja diganti/dihapus tidak hidup lagi
+  dari backup. pw_set menulis dua salinan + verifikasi
+  baca-ulang (hash bagus tidak ditimpa kosong); hapus
+  password eksplisit menghapus juga salinan backup.
+- GM_VERSION v51. Source sebelum edit src-plus-v50/. Paket
+  paket-plus-v51/ -> GameMenuPlus-v51.zip. Build
+  gamemenu-v11.res, strip.
+- Pasang: ganti dua exe server dulu, Data/config jangan
+  dihapus, cek [v51], buka Pengaturan pakai password lama
+  yang sama, /utang tetap dibalas. Belum dites live.
+
+## v53 CPU turun + audit v52 (14 Des 2026)
+- Gejala Ade: CPU naik sampai 4% di v52.
+- Akar: file terkunci deny-read; tiap baca config spawn
+  cmd+icacls 2x. Poll chat 2 dtk + proteksi 1 dtk +
+  ticker 3 dtk = belasan spawn proses/detik.
+- Fix: cache isi file per path (mtime+ukuran) di
+  cfg_fopen_baca + ReadTextFileW; proteksi baca config
+  hanya saat browser di depan; ticker 200 ms/8px.
+  Perilaku sama, ganti config tetap langsung berlaku
+  (mtime berubah = baca ulang).
+- Audit v52 sekalian: unlock startup dihapus (instance
+  kedua tidak lagi membuka kunci), semua bacaan runtime
+  file terkunci lewat cfg_fopen_baca, ReadTextFileW
+  hanya utak-atik deny kalau marker config-lock.txt ada
+  + basename di daftar kunci.
+- GM_VERSION v53. Source sebelum edit src-plus-v52/.
+  Paket paket-plus-v53/ -> GameMenuPlus-v53.zip.
+- Pasang: ganti dua exe server dulu baru client,
+  Data/config jangan dihapus, cek [v53], CPU idle
+  harus turun jauh di bawah 4%, panel client tampil,
+  /utang dibalas, klik exe kedua tidak membuka kunci.
+  Belum dites live di warnet.
+
+## v54 audit v53 B1-B5 (14 Des 2026 22:48 WIB)
+- Audit independen v53: jangan anggap final. B1
+  maksimal_tulis_disk unlock-all lalu cek relock
+  cfg_is_locked() yang marker-nya sudah dihapus unlock,
+  jadi tidak pernah relock (kunci bolong permanen +
+  telegram plaintext; pemicu maksimal beda/hilang,
+  buka/simpan/batal Pengaturan, HELLO client beda).
+  Fix: tangkap wl sebelum unlock, relock hanya kalau
+  sempat unlock.
+- B2 cache cfg_fopen_baca bergantung tmpfile() msvcrt
+  (root drive CWD, ditolak user biasa) tanpa fallback:
+  config kebaca kosong, password benar ditolak,
+  ensure-default bisa menimpa daftar-game/proteksi/
+  kategori. Fix: fallback %TEMP% FILE_FLAG_DELETE_ON_CLOSE
+  (GameMenu + chat CfgFopenBacaW).
+- B5 maksimal_sinkron_disk jalan sebelum mutex
+  single-instance, instance kedua bisa memicu B1 lalu
+  keluar. Fix: dipindah sesudah cek mutex.
+- B3 sisa fopen polos file terkunci: ChatGabung
+  utang-path.txt/pc-nama.txt/tagihan.txt sekarang lewat
+  CfgFopenBacaW (ReadTextFileW); backup QRIS buat Batal
+  dibaca cfg_fopen_baca sebelum unlock (dulu gagal saat
+  terkunci, Batal bisa menghapus QRIS asli).
+- B4 tulis barang.txt/akun.txt/akun_pending.txt (+
+  tagihan.txt lambang) tanpa unlock gagal diam-diam
+  saat terkunci. Fix: cfg_fopen_tulis/cfg_fclose_tulis
+  unlock/relock per file, cache baca digugurkan.
+- GM_VERSION v54, yang lain sama persis v53. Source
+  sebelum edit src-plus-v53/. Paket paket-plus-v54/
+  -> GameMenuPlus-v54.zip. Build gamemenu-v11.res, strip.
+- Pasang: ganti dua exe server dulu baru client,
+  Data/config jangan dihapus, cek [v54], /utang
+  dibalas, panel client tampil, CPU idle rendah,
+  file terkunci tetap ditolak dibuka user biasa,
+  tambah barang/akun saat terkunci tetap tersimpan
+  sesudah restart. Belum dites live di warnet.

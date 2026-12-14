@@ -531,7 +531,7 @@ GameMenu+ v34 simpan daftar lambang persisten (14 Des 2026 02:15 WIB):
 - Source sebelum edit: src-plus-v33/. Paket paket-plus-v34/
   -> GameMenuPlus-v34.zip. Build WAJIB build/gamemenu-v11.res.
 
-GameMenu+ v35 hapus barang hilang + daftar lengkap + Muat
+GameMenu+ v54 hapus barang hilang + daftar lengkap + Muat
 Ulang cepat (14 Des 2026 02:28-02:29 WIB):
 - Simpan Pengaturan: nama dihapus sengaja dari daftar
   lambang (awal ada, akhir tidak ada, kecuali Billing) juga
@@ -545,12 +545,12 @@ Ulang cepat (14 Des 2026 02:28-02:29 WIB):
 - Muat Ulang: timeout LIST/KATEGORI/BARANG 1200/1200/2000
   ms; bitmap cover dipakai ulang per nama file, tidak
   decode ulang semua cover tiap Muat Ulang.
-- Source sebelum edit: src-plus-v34/. Paket paket-plus-v35/
-  -> GameMenuPlus-v35.zip. Build WAJIB build/gamemenu-v11.res.
+- Source sebelum edit: src-plus-v34/. Paket paket-plus-v54/
+  -> GameMenuPlus-v54.zip. Build WAJIB build/gamemenu-v11.res.
 
 GameMenu+ v36 hapus barang permanen (14 Des 2026 02:36 WIB):
-- Ade sudah hapus Jus + Simpan + Muat Ulang v35, Jus masih
-  ada dropdown client. Akar: gabungan v34/v35 membaca semua
+- Ade sudah hapus Jus + Simpan + Muat Ulang v54, Jus masih
+  ada dropdown client. Akar: gabungan v34/v54 membaca semua
   salinan lama (barang/tagihan exeDir+Data) dan menghidupkan
   nama dari salinan basi; hapus cuma bersih di file yang
   kebetulan ditulis. Client refresh gagal juga diam saja.
@@ -564,5 +564,5 @@ GameMenu+ v36 hapus barang permanen (14 Des 2026 02:36 WIB):
   Verifikasi dua salinan: terhapus wajib tidak ada.
 - Client barang refresh retry 2x, Muat Ulang gagal = pesan.
   HELLO token VER=36.
-- Source sebelum edit: src-plus-v35/. Paket paket-plus-v36/
+- Source sebelum edit: src-plus-v54/. Paket paket-plus-v36/
   -> GameMenuPlus-v36.zip. Build WAJIB build/gamemenu-v11.res.

@@ -804,7 +804,7 @@ di bawah, petunjuk `Detail: /utang <nama>`. `/utang semua` dan
   build/gamemenu-v11.res, manifest PerMonitorV2 ada.
   Belum dites live di warnet.
 
-## v35 — hapus barang/lambang hilang server+client, daftar lengkap, Muat Ulang cepat (14 Des 2026 02:28-02:29 WIB)
+## v54 — hapus barang/lambang hilang server+client, daftar lengkap, Muat Ulang cepat (14 Des 2026 02:28-02:29 WIB)
 - Laporan Ade: Jus sudah dihapus di server + Simpan, Muat
   Ulang di client, dropdown Barang client masih ada Jus
   (screenshot 02:28). Screenshot lain: daftar lambang cuma
@@ -843,7 +843,7 @@ di bawah, petunjuk `Detail: /utang <nama>`. `/utang semua` dan
   cover di net_fetch_list dan client_load_covers melewati
   game yang bitmapnya sudah ada (dulu decode ulang semua
   cover dari cache tiap Muat Ulang).
-- Source sebelum edit src-plus-v34/, paket paket-plus-v35/.
+- Source sebelum edit src-plus-v34/, paket paket-plus-v54/.
   Compile MinGW bersih server+client (warning lama
   PlainMayShow/HasServerArg), strip, build wajib
   build/gamemenu-v11.res, manifest PerMonitorV2 ada di
